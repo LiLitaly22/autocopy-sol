@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101827">
+<link rel="manifest" href="manifest.webmanifest">
+<title>AutoCopy SOL</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--line:#26364d;--muted:#9aabc1;--green:#39d98a;--red:#ff6b78;--blue:#79aaff}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(180deg,#101b2d,#09111e);color:#eef4ff;font:15px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;padding:env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom))}
+main{max-width:720px;margin:auto}.top{display:flex;align-items:center;justify-content:space-between;padding:20px 0 14px}.brand{font-size:22px;font-weight:800;letter-spacing:-.5px}.brand span{color:var(--green)}.pill{font-size:11px;color:#b8c9df;border:1px solid var(--line);border-radius:20px;padding:6px 10px}
+h1{font-size:27px;margin:16px 0 6px}p.sub{color:var(--muted);margin:0 0 18px;line-height:1.45}
+.notice{background:#332918;border:1px solid #66502c;color:#ffe0a1;padding:12px;border-radius:12px;font-size:13px;line-height:1.45;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat,.panel{background:rgba(19,30,48,.96);border:1px solid var(--line);border-radius:16px;padding:15px}.stat small{display:block;color:var(--muted);font-size:12px}.stat strong{display:block;font-size:23px;margin-top:7px}.panel{margin-top:12px}.panel h2{font-size:16px;margin:0 0 12px}.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0}
+label{display:block;color:#c5d2e3;font-size:13px;margin:12px 0 6px}input,select{width:100%;background:#0b1423;color:#f2f6ff;border:1px solid #344760;border-radius:10px;padding:12px;font-size:15px;min-width:0}
+button{border:0;border-radius:11px;padding:12px 14px;background:var(--green);color:#082015;font-weight:750;font-size:14px;cursor:pointer}button.secondary{background:#253750;color:#eaf2ff;border:1px solid #3b506d}button.danger{background:#4b2630;color:#ffdce0;border:1px solid #783744}button:disabled{opacity:.45}
+.full{width:100%;margin-top:10px}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.wallet{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.wallet:last-child{border:0}.wallet code{font-size:11px;color:#c1d0e3;display:block;margin:5px 0}.muted{color:var(--muted);font-size:12px}.tag{font-size:11px;padding:4px 8px;border-radius:20px;background:#203b32;color:#8ff0bd}.trade{padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}.trade:last-child{border:0}.trade b{display:block;margin-bottom:4px}.empty{color:var(--muted);font-size:13px;padding:12px 0}
+footer{color:#8294aa;font-size:11px;line-height:1.5;text-align:center;margin:18px 4px}
+@media(min-width:600px){.grid{grid-template-columns:repeat(4,1fr)}}
+</style>
+</head>
+<body><main>
+<div class="top"><div class="brand">AutoCopy <span>SOL</span></div><div class="pill" id="modePill">PAPER MODE</div></div>
+<h1>Your copy-trading workspace</h1><p class="sub">A private, on-device starter app. Your settings stay in this browser on this device.</p>
+<div class="notice"><b>Paper trading only — no real trades are placed.</b><br>This first version does not yet monitor Pump.fun wallets live or connect to a trading wallet. It lets you set up watchlists, risk limits, and test simulated trades without spending SOL.</div>
+<div class="grid">
+<div class="stat"><small>Paper balance</small><strong id="balance">1.000 SOL</strong></div>
+<div class="stat"><small>Open positions</small><strong id="positions">0</strong></div>
+<div class="stat"><small>Closed P/L</small><strong id="pnl">0.000 SOL</strong></div>
+<div class="stat"><small>Watched wallets</small><strong id="walletCount">0</strong></div>
+</div>
+<section class="panel">
+<h2>1. Wallet watchlist</h2>
+<label for="wallet">Solana wallet address</label><input id="wallet" placeholder="Paste public wallet address" autocapitalize="off" spellcheck="false">
+<label for="alias">Nickname (optional)</label><input id="alias" placeholder="Example: Trader 1">
+<button class="full" id="addWallet">Add wallet</button>
+<div id="wallets" class="empty">No wallets added yet.</div>
+</section>
+<section class="panel">
+<h2>2. Copy rules</h2>
+<div class="two"><div><label for="tradeSize">Paper amount per buy (SOL)</label><input id="tradeSize" type="number" min="0.001" step="0.001" value="0.05"></div><div><label for="dailyCap">Daily limit (SOL)</label><input id="dailyCap" type="number" min="0.001" step="0.001" value="0.5"></div></div>
+<div class="two"><div><label for="maxOpen">Max open positions</label><input id="maxOpen" type="number" min="1" max="30" value="3"></div><div><label for="slippage">Slippage limit (%)</label><input id="slippage" type="number" min="0.1" max="50" step="0.1" value="5"></div></div>
+<div class="row"><span><b>Copy sells in simulation</b><div class="muted">Test closing positions manually</div></span><input id="copySells" type="checkbox" checked style="width:22px;height:22px"></div>
+<button class="secondary full" id="saveRules">Save settings</button>
+</section>
+<section class="panel">
+<h2>3. Paper-trade simulator</h2>
+<p class="muted">Create a pretend buy to test your limits and dashboard. No blockchain transaction occurs.</p>
+<label for="tokenName">Token name / ticker</label><input id="tokenName" placeholder="Example: TEST">
+<label for="tokenMint">Token mint (optional)</label><input id="tokenMint" placeholder="Paste mint address for your notes" autocapitalize="off" spellcheck="false">
+<div class="two"><button id="simulateBuy" class="full">Simulate buy</button><button id="simulateSell" class="secondary full">Close oldest position</button></div>
+<div id="tradeStatus" class="muted" aria-live="polite" style="margin-top:10px"></div>
+</section>
+<section class="panel">
+<h2>4. Activity</h2><div id="activity" class="empty">No simulated trades yet.</div>
+<button class="danger full" id="reset">Reset paper account</button>
+</section>
+<footer>Security: never enter your seed phrase or private key into this app. A public wallet address is safe to use for watchlist setup. Live copy trading would require separately reviewed data and transaction services, plus network/trading fees.</footer>
+</main>
+<script>
+const KEY='autocopy-sol-v1';
+const defaults={balance:1,initial:1,spentToday:0,day:new Date().toDateString(),wallets:[],positions:[],history:[],rules:{tradeSize:.05,dailyCap:.5,maxOpen:3,slippage:5,copySells:true}};
+let state;
+try{state=JSON.parse(localStorage.getItem(KEY))||structuredClone(defaults)}catch(e){state=structuredClone(defaults)}
+function save(){localStorage.setItem(KEY,JSON.stringify(state));render()}
+function sol(n){return Number(n).toFixed(3)+' SOL'}
+function el(id){return document.getElementById(id)}
+function render(){
+ if(state.day!==new Date().toDateString()){state.day=new Date().toDateString();state.spentToday=0}
+ el('balance').textContent=sol(state.balance);el('positions').textContent=state.positions.length;
+ const pnl=state.history.reduce((a,t)=>a+(t.pnl||0),0);el('pnl').textContent=(pnl>=0?'+':'')+sol(pnl);
+ el('walletCount').textContent=state.wallets.length;
+ el('wallets').innerHTML=state.wallets.length?state.wallets.map((w,i)=>`<div class="wallet"><div class="row"><b>${esc(w.alias||'Wallet '+(i+1))}</b><button class="danger" data-remove="${i}">Remove</button></div><code>${esc(w.address)}</code></div>`).join(''):'<div class="empty">No wallets added yet.</div>';
+ el('activity').innerHTML=state.history.length?state.history.slice().reverse().slice(0,20).map(t=>`<div class="trade"><b>${esc(t.action)} · ${esc(t.token)}</b><span>${esc(t.amount.toFixed(3))} SOL · ${esc(t.time)}</span>${t.pnl!==undefined?`<div class="${t.pnl>=0?'tag':''}">P/L: ${t.pnl>=0?'+':''}${t.pnl.toFixed(3)} SOL</div>`:''}</div>`).join(''):'<div class="empty">No simulated trades yet.</div>';
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+el('addWallet').onclick=()=>{const a=el('wallet').value.trim(),alias=el('alias').value.trim();if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)){alert('Enter a valid-looking Solana public address (32–44 base58 characters).');return}if(state.wallets.some(w=>w.address===a)){alert('That wallet is already on your list.');return}state.wallets.push({address:a,alias});el('wallet').value='';el('alias').value='';save()};
+el('wallets').onclick=e=>{const i=e.target.dataset.remove;if(i!==undefined){state.wallets.splice(Number(i),1);save()}};
+el('saveRules').onclick=()=>{const r={tradeSize:+el('tradeSize').value,dailyCap:+el('dailyCap').value,maxOpen:+el('maxOpen').value,slippage:+el('slippage').value,copySells:el('copySells').checked};if(!r.tradeSize||!r.dailyCap||r.tradeSize<=0||r.dailyCap<=0||r.maxOpen<1||r.slippage<=0){alert('Enter positive values for all limits.');return}state.rules=r;el('tradeStatus').textContent='Settings saved on this device.';save()};
+function loadRules(){let r=state.rules;el('tradeSize').value=r.tradeSize;el('dailyCap').value=r.dailyCap;el('maxOpen').value=r.maxOpen;el('slippage').value=r.slippage;el('copySells').checked=r.copySells}
+el('simulateBuy').onclick=()=>{let name=el('tokenName').value.trim()||'TEST';let r=state.rules;if(state.positions.length>=r.maxOpen){el('tradeStatus').textContent='Blocked: maximum open positions reached.';return}if(state.spentToday+r.tradeSize>r.dailyCap){el('tradeStatus').textContent='Blocked: daily paper-spend limit reached.';return}if(state.balance<r.tradeSize){el('tradeStatus').textContent='Blocked: insufficient paper balance.';return}state.balance-=r.tradeSize;state.spentToday+=r.tradeSize;state.positions.push({token:name,mint:el('tokenMint').value.trim(),amount:r.tradeSize,opened:new Date().toLocaleString()});state.history.push({action:'PAPER BUY',token:name,amount:r.tradeSize,time:new Date().toLocaleString()});el('tradeStatus').textContent='Simulated buy recorded. No SOL was sent.';save()};
+el('simulateSell').onclick=()=>{if(!state.positions.length){el('tradeStatus').textContent='No open paper positions.';return}let p=state.positions.shift();let proceeds=p.amount;state.balance+=proceeds;state.history.push({action:'PAPER SELL (break-even demo)',token:p.token,amount:proceeds,pnl:0,time:new Date().toLocaleString()});el('tradeStatus').textContent='Closed '+p.token+' at simulated break-even. No live price was fetched.';save()};
+el('reset').onclick=()=>{if(confirm('Reset all paper trades, wallets, and settings on this device?')){state=structuredClone(defaults);save();loadRules();el('tradeStatus').textContent='Paper account reset.'}};
+loadRules();render();
+if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(()=>{});
+</script></body></html>
