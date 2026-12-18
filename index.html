@@ -87,7 +87,41 @@ if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigat
 </script>
 <div class="panel">
 <h2>5. Wallet Monitor</h2>
-<p>Live wallet monitoring is our next feature.</p>
+<p>Wallet Balance: <strong id="liveBalance">Not checked</strong></p>
+<button id="checkBalance" class="full">Check SOL Balance</button>
+<p id="balanceStatus" class="muted"></p>
 </div>
-</body>
+</<script>
+document.getElementById('checkBalance').onclick=async function(){
+const status=document.getElementById('balanceStatus');
+const output=document.getElementById('liveBalance');
+status.textContent='Checking Solana...';
+try{
+const saved=JSON.parse(localStorage.getItem('autocopy-sol-v1'))||{};
+const wallets=saved.wallets||[];
+if(!wallets.length){
+status.textContent='Add a wallet to your watchlist first.';
+return;
+}
+let total=0;
+for(const w of wallets){
+const r=await fetch('https://api.mainnet-beta.solana.com',{
+method:'POST',
+headers:{'Content-Type':'application/json'},
+body:JSON.stringify({
+jsonrpc:'2.0',id:1,
+method:'getBalance',params:[w.address]
+})
+});
+const j=await r.json();
+if(j.error)throw Error('RPC error');
+total+=j.result.value/1000000000;
+}
+output.textContent=total.toFixed(4)+' SOL total';
+status.textContent='Live balance check completed.';
+}catch(e){
+status.textContent='Could not connect. Try again later.';
+}
+};
+</script>body>
 </html>
