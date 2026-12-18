@@ -120,7 +120,7 @@ total+=j.result.value/1000000000;
 output.textContent=total.toFixed(4)+' SOL total';
 status.textContent='Live balance check completed.';
 }catch(e){
-status.textContent='Could not connect. Try again later.';
+status.textContent='Error: '+e.message;
 }
 };
 </script>
