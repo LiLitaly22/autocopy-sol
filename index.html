@@ -169,7 +169,7 @@ holdings.textContent='Loading holdings...';
 activity.textContent='Loading recent activity...';
 
 try{
-const response=await fetch('https://api.mainnet.solana.com',{
+const response=await fetch('https://solana.api.onfinality.io/public',{
 method:'POST',
 headers:{'Content-Type':'application/json'},
 body:JSON.stringify({
