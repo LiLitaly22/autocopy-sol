@@ -189,7 +189,31 @@ return '<div class="trade"><b>'+info.mint+'</b><span>'+info.tokenAmount.uiAmount
 holdings.textContent='Could not load holdings: '+e.message;
 }
 
-activity.textContent='Recent trade history is the next monitoring feature.';
+try {
+const response = await fetch('https://solana-rpc.publicnode.com', {
+method: 'POST',
+headers: {'Content-Type': 'application/json'},
+body: JSON.stringify({
+jsonrpc: '2.0',
+id: 2,
+method: 'getSignaturesForAddress',
+params: [w.address, {limit: 10}]
+})
+});
+const data = await response.json();
+if (data.error) throw Error(JSON.stringify(data.error));
+const txs = data.result || [];
+activity.innerHTML = txs.length ? txs.map(tx =>
+'<div class="trade"><b>' +
+(tx.err ? 'Failed transaction' : 'Successful transaction') +
+'</b><span>' +
+(tx.blockTime ? new Date(tx.blockTime * 1000).toLocaleString() : 'Time unavailable') +
+'</span><code>' + tx.signature.slice(0, 18) +
+'...</code></div>'
+).join('') : 'No recent transactions found.';
+} catch(e) {
+activity.textContent = 'Could not load activity: ' + e.message;
+}
 }
 
 document.getElementById('closeWalletDetail').onclick=()=>{
