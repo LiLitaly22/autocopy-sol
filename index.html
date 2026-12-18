@@ -114,7 +114,7 @@ method:'getBalance',params:[w.address]
 })
 });
 const j=await r.json();
-if(j.error)throw Error('RPC error');
+if(j.error)throw Error(JSON.stringify(j.error));
 total+=j.result.value/1000000000;
 }
 output.textContent=total.toFixed(4)+' SOL total';
