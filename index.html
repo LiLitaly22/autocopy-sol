@@ -105,7 +105,7 @@ return;
 }
 let total=0;
 for(const w of wallets){
-const r=await fetch(,'https://api.mainnet-beta.solana.com'{
+const r=await fetch('https://solana-rpc.publicnode.com',{
 method:'POST',
 headers:{'Content-Type':'application/json'},
 body:JSON.stringify({
