@@ -84,4 +84,9 @@ el('simulateSell').onclick=()=>{if(!state.positions.length){el('tradeStatus').te
 el('reset').onclick=()=>{if(confirm('Reset all paper trades, wallets, and settings on this device?')){state=structuredClone(defaults);save();loadRules();el('tradeStatus').textContent='Paper account reset.'}};
 loadRules();render();
 if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(()=>{});
-</script></body></html>
+</script></</script>
+<div class="panel">
+<h2>5. Wallet Monitor</h2>
+<p>Live wallet monitoring is our next feature.</p>
+</div>
+</body>></html>
