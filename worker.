@@ -1,0 +1,49 @@
+export default {
+  async fetch(request, env) {
+    const origin = "https://lilitaly22.github.io";
+    const headers = {
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type",
+      "Content-Type": "application/json"
+    };
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, { headers });
+    }
+
+    if (request.method !== "POST") {
+      return new Response("POST only", { status: 405, headers });
+    }
+
+    if (request.headers.get("Origin") !== origin) {
+      return new Response("Not allowed", { status: 403, headers });
+    }
+
+    try {
+      const body = await request.json();
+
+      if (
+        body.method !== "getTokenAccountsByOwner" ||
+        !Array.isArray(body.params) ||
+        body.params.length !== 3 ||
+        typeof body.params[0] !== "string"
+      ) {
+        return new Response("Invalid request", { status: 400, headers });
+      }
+
+      const upstream = await fetch(env.ONFINALITY_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+
+      return new Response(await upstream.text(), {
+        status: upstream.status,
+        headers
+      });
+    } catch {
+      return new Response("Backend error", { status: 500, headers });
+    }
+  }
+};
