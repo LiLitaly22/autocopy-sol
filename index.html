@@ -375,5 +375,123 @@ btn.disabled=false;
 };
 })();
 </script>
+<section class="panel" id="dueDiligence">
+<h2>7. Token Due Diligence</h2>
+<p class="muted">Investigate a Solana token before considering a paper trade.</p>
+
+<label for="auditMint">Token mint address</label>
+<input id="auditMint" placeholder="Paste token mint address" autocapitalize="off">
+
+<button class="full" id="auditButton">Investigate Token</button>
+<div id="auditStatus" class="muted" style="margin-top:10px"></div>
+<div id="auditResults"></div>
+</section>
+
+<script>
+(function(){
+const rpc='https://solana-rpc.publicnode.com';
+const status=document.getElementById('auditStatus');
+const output=document.getElementById('auditResults');
+const button=document.getElementById('auditButton');
+
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({
+'&':'&amp;','<':'&lt;','>':'&gt;',
+'"':'&quot;',"'":'&#39;'
+}[c]));
+
+async function call(method,params){
+const r=await fetch(rpc,{
+method:'POST',
+headers:{'Content-Type':'application/json'},
+body:JSON.stringify({
+jsonrpc:'2.0',id:1,method,params
+})
+});
+if(!r.ok)throw Error('Solana RPC HTTP '+r.status);
+const j=await r.json();
+if(j.error)throw Error(j.error.message||'RPC error');
+return j.result;
+}
+
+button.onclick=async()=>{
+const mint=document.getElementById('auditMint').value.trim();
+
+if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)){
+status.textContent='Enter a valid-looking Solana mint address.';
+return;
+}
+
+button.disabled=true;
+status.textContent='Checking token data...';
+output.innerHTML='';
+
+try{
+const [account,supply,largest,pairsResponse]=await Promise.all([
+call('getAccountInfo',[mint,{encoding:'jsonParsed'}]),
+call('getTokenSupply',[mint]),
+call('getTokenLargestAccounts',[mint]),
+fetch('https://api.dexscreener.com/token-pairs/v1/solana/'+mint)
+]);
+
+if(!account.value)throw Error('Mint account not found.');
+
+const info=account.value.data.parsed?.info;
+if(!info)throw Error('Could not decode mint information.');
+
+const decimals=supply.value.decimals;
+const total=Number(supply.value.uiAmountString||0);
+
+const holders=largest.value||[];
+const topAmounts=holders.map(h=>Number(h.uiAmountString||0));
+const top10=topAmounts.slice(0,10).reduce((a,b)=>a+b,0);
+const concentration=total>0?top10/total*100:0;
+
+let pairs=[];
+if(pairsResponse.ok)pairs=await pairsResponse.json();
+
+const best=pairs.sort((a,b)=>
+(Number(b.liquidity?.usd)||0)-(Number(a.liquidity?.usd)||0)
+)[0];
+
+const flags=[];
+if(info.mintAuthority)flags.push('Mint authority is still enabled');
+if(info.freezeAuthority)flags.push('Freeze authority is still enabled');
+if(concentration>50)flags.push('Top 10 token accounts hold over 50%');
+if(!best)flags.push('No DEX market data found');
+
+const liquidity=Number(best?.liquidity?.usd)||0;
+if(best&&liquidity<15000)flags.push('Low available liquidity');
+
+const rows=[
+['Mint authority',info.mintAuthority?'ACTIVE':'Disabled'],
+['Freeze authority',info.freezeAuthority?'ACTIVE':'Disabled'],
+['Total supply',Number(total).toLocaleString()],
+['Decimals',decimals],
+['Largest 10 token accounts',concentration.toFixed(2)+'% of supply'],
+['Largest accounts returned',holders.length],
+['DEX market',best?.dexId||'Not found'],
+['Pool liquidity',best?'$'+liquidity.toLocaleString():'Unavailable'],
+['24h volume',best?'$'+Number(best.volume?.h24||0).toLocaleString():'Unavailable']
+];
+
+output.innerHTML=
+'<h3>Investigation results</h3>'+
+rows.map(x=>'<div class="trade"><b>'+esc(x[0])+
+'</b><div class="muted">'+esc(x[1])+'</div></div>').join('')+
+'<h3>Warnings</h3>'+
+(flags.length?flags.map(x=>'<div class="trade">'+esc(x)+'</div>').join(''):
+'<div class="trade">No warnings from these basic checks.</div>')+
+'<p class="muted">Important: largest token accounts are not necessarily unique owners. This is not a complete holder-concentration or rug-pull audit. It does not verify creator history, wallet clusters, locked liquidity, or trading restrictions.</p>';
+
+status.textContent='Investigation completed. Review the warnings before making any decision.';
+
+}catch(e){
+status.textContent='Investigation failed: '+e.message;
+}finally{
+button.disabled=false;
+}
+};
+})();
+</script>
 </body>
 </html>
