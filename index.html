@@ -426,9 +426,8 @@ status.textContent='Checking token data...';
 output.innerHTML='';
 
 try{
-const [account,supply,largest,pairsResponse]=await Promise.all([
+const [account,largest,pairsResponse]=await Promise.all([
 call('getAccountInfo',[mint,{encoding:'jsonParsed'}]),
-call('getTokenSupply',[mint]),
 call('getTokenLargestAccounts',[mint]),
 fetch('https://api.dexscreener.com/token-pairs/v1/solana/'+mint)
 ]);
@@ -438,8 +437,8 @@ if(!account.value)throw Error('Mint account not found.');
 const info=account.value.data.parsed?.info;
 if(!info)throw Error('Could not decode mint information.');
 
-const decimals=supply.value.decimals;
-const total=Number(supply.value.uiAmountString||0);
+const decimals=info.decimals;
+const total=Number(info.supply||0)/Math.pow(10,decimals);
 
 const holders=largest.value||[];
 const topAmounts=holders.map(h=>Number(h.uiAmountString||0));
