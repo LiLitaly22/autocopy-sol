@@ -617,7 +617,48 @@ for (const trace of feePayerTraces) {
 const commonFeePayers = Object.entries(feePayerCounts)
   .map(([payer, wallets]) => [payer, [...wallets]])
   .filter(([payer, wallets]) => wallets.length > 1)
+  
   .sort((a, b) => b[1].length - a[1].length);
+  const walletRelationshipEdges = [];
+
+for (const [funder] of commonFunders) {
+  const linkedWallets = fundingTraces
+    .filter(t => t.funder === funder)
+    .map(t => t.wallet);
+
+  for (let i = 0; i < linkedWallets.length; i++) {
+    for (let j = i + 1; j < linkedWallets.length; j++) {
+      walletRelationshipEdges.push({
+        walletA: linkedWallets[i],
+        walletB: linkedWallets[j],
+        reason: 'Shared SOL funding source',
+        evidence: funder
+      });
+    }
+  }
+}
+
+for (const [payer, wallets] of commonFeePayers) {
+  for (let i = 0; i < wallets.length; i++) {
+    for (let j = i + 1; j < wallets.length; j++) {
+      walletRelationshipEdges.push({
+        walletA: wallets[i],
+        walletB: wallets[j],
+        reason: 'Shared transaction fee payer',
+        evidence: payer
+      });
+    }
+  }
+}
+
+const walletRelationshipSummary = walletRelationshipEdges
+  .filter((edge, index, all) =>
+    all.findIndex(x =>
+      x.walletA === edge.walletA &&
+      x.walletB === edge.walletB &&
+      x.reason === edge.reason
+    ) === index
+  );
 let pairs=[];
 if(pairsResponse.ok)pairs=await pairsResponse.json();
 
