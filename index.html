@@ -445,6 +445,31 @@ const topAmounts=holders.map(h=>Number(h.uiAmountString||0));
 const top10=topAmounts.slice(0,10).reduce((a,b)=>a+b,0);
 const concentration=total>0?top10/total*100:0;
 
+const holderOwners=[];
+for(let i=0;i<holders.length;i+=4){
+  const batch=holders.slice(i,i+4);
+  const accounts=await Promise.all(batch.map(async h=>{
+    try{
+      const result=await call('getAccountInfo',[
+        h.address,{encoding:'jsonParsed'}
+      ]);
+      const owner=result.value?.data?.parsed?.info?.owner;
+      return {
+        address:h.address,
+        owner:owner||'Owner unavailable',
+        amount:h.uiAmountString||'0'
+      };
+    }catch(e){
+      return {
+        address:h.address,
+        owner:'Lookup failed',
+        amount:h.uiAmountString||'0'
+      };
+    }
+  }));
+  holderOwners.push(...accounts);
+}
+
 let pairs=[];
 if(pairsResponse.ok)pairs=await pairsResponse.json();
 
@@ -477,6 +502,13 @@ output.innerHTML=
 '<h3>Investigation results</h3>'+
 rows.map(x=>'<div class="trade"><b>'+esc(x[0])+
 '</b><div class="muted">'+esc(x[1])+'</div></div>').join('')+
+'<h3>Largest Holder Wallets</h3>'+
+holderOwners.slice(0,10).map((h,i)=>
+'<div class="trade"><b>Holder '+(i+1)+'</b>'+
+'<div class="muted">Owner: '+esc(h.owner)+'</div>'+
+'<div class="muted">Token account: '+esc(h.address)+'</div>'+
+'<div class="muted">Tokens: '+esc(h.amount)+'</div></div>'
+).join('')+
 '<h3>Warnings</h3>'+
 (flags.length?flags.map(x=>'<div class="trade">'+esc(x)+'</div>').join(''):
 '<div class="trade">No warnings from these basic checks.</div>')+
