@@ -508,6 +508,7 @@ for(let i=0;i<holders.length;i+=4){
 }
 // Trace possible common SOL funders
 const fundingTraces = [];
+const feePayerTraces = [];
 
 const walletsToTrace = [
   ...new Set(
@@ -529,8 +530,9 @@ for (const wallet of walletsToTrace) {
 
     let funder = null;
     let evidence = 'No direct SOL funding found in sample';
+    const feePayers = new Set();
 
-    for (const item of history.slice().reverse()) {
+    for (const item of history) {
       const tx = await call('getTransaction', [
         item.signature,
         {
@@ -539,32 +541,51 @@ for (const wallet of walletsToTrace) {
         }
       ]);
 
-      const instructions = [
-        ...(tx?.transaction?.message?.instructions || []),
-        ...(tx?.meta?.innerInstructions || [])
-          .flatMap(x => x.instructions || [])
-      ];
+      if (!tx?.transaction?.message) continue;
 
-      const transfer = instructions.find(ix =>
-        ix.program === 'system' &&
-        ix.parsed?.type === 'transfer' &&
-        ix.parsed?.info?.destination === wallet
+      const keys = tx.transaction.message.accountKeys || [];
+      const payer = keys[0]?.pubkey || keys[0];
+
+      if (payer) feePayers.add(
+        typeof payer === 'string' ? payer : payer.toString()
       );
 
-      if (transfer) {
-        funder = transfer.parsed.info.source;
-        evidence = item.signature;
-        break;
+      if (!funder) {
+        const instructions = [
+          ...(tx.transaction.message.instructions || []),
+          ...(tx.meta?.innerInstructions || [])
+            .flatMap(x => x.instructions || [])
+        ];
+
+        const transfer = instructions.find(ix =>
+          ix.program === 'system' &&
+          ix.parsed?.type === 'transfer' &&
+          ix.parsed?.info?.destination === wallet
+        );
+
+        if (transfer) {
+          funder = transfer.parsed.info.source;
+          evidence = item.signature;
+        }
       }
     }
 
     fundingTraces.push({ wallet, funder, evidence });
+    feePayerTraces.push({
+      wallet,
+      feePayers: [...feePayers]
+    });
 
   } catch (e) {
     fundingTraces.push({
       wallet,
       funder: null,
       evidence: 'History lookup failed'
+    });
+
+    feePayerTraces.push({
+      wallet,
+      feePayers: []
     });
   }
 }
@@ -581,6 +602,22 @@ for (const trace of fundingTraces) {
 const commonFunders = Object.entries(funderCounts)
   .filter(([wallet, count]) => count > 1)
   .sort((a, b) => b[1] - a[1]);
+
+const feePayerCounts = {};
+
+for (const trace of feePayerTraces) {
+  for (const payer of trace.feePayers) {
+    if (!feePayerCounts[payer]) {
+      feePayerCounts[payer] = new Set();
+    }
+    feePayerCounts[payer].add(trace.wallet);
+  }
+}
+
+const commonFeePayers = Object.entries(feePayerCounts)
+  .map(([payer, wallets]) => [payer, [...wallets]])
+  .filter(([payer, wallets]) => wallets.length > 1)
+  .sort((a, b) => b[1].length - a[1].length);
 let pairs=[];
 if(pairsResponse.ok)pairs=await pairsResponse.json();
 
