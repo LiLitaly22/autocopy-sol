@@ -444,7 +444,44 @@ const holders=largest.value||[];
 const topAmounts=holders.map(h=>Number(h.uiAmountString||0));
 const top10=topAmounts.slice(0,10).reduce((a,b)=>a+b,0);
 const concentration=total>0?top10/total*100:0;
+let creatorInfo={
+  wallet:'Not identified',
+  signature:'Unavailable',
+  confidence:'Unverified'
+};
 
+try{
+  const history=await call('getSignaturesForAddress',[
+    mint,{limit:1000}
+  ]);
+
+  if(history.length){
+    const oldest=history[history.length-1];
+
+    const tx=await call('getTransaction',[
+      oldest.signature,
+      {
+        encoding:'jsonParsed',
+        maxSupportedTransactionVersion:0
+      }
+    ]);
+
+    const message=tx?.transaction?.message;
+    const keys=message?.accountKeys||[];
+    const signer=keys.find(k=>k.signer)?.pubkey||
+      keys[0]?.pubkey||keys[0];
+
+    if(signer){
+      creatorInfo={
+        wallet:typeof signer==='string'?signer:signer.toString(),
+        signature:oldest.signature,
+        confidence:'Candidate earliest available transaction signer'
+      };
+    }
+  }
+}catch(e){
+  creatorInfo.confidence='History lookup unavailable';
+}
 const holderOwners=[];
 for(let i=0;i<holders.length;i+=4){
   const batch=holders.slice(i,i+4);
@@ -509,7 +546,15 @@ holderOwners.slice(0,10).map((h,i)=>
 '<div class="muted">Token account: '+esc(h.address)+'</div>'+
 '<div class="muted">Tokens: '+esc(h.amount)+'</div></div>'
 ).join('')+
+'<h3>Creator / Deployer Investigation</h3>'+
+'<div class="trade"><b>Candidate creator wallet</b>'+
+'<div class="muted">'+esc(creatorInfo.wallet)+'</div>'+
+'<b>Evidence status</b>'+
+'<div class="muted">'+esc(creatorInfo.confidence)+'</div>'+
+'<b>Earliest transaction found</b>'+
+'<div class="muted">'+esc(creatorInfo.signature)+'</div></div>'+
 '<h3>Warnings</h3>'+
+
 (flags.length?flags.map(x=>'<div class="trade">'+esc(x)+'</div>').join(''):
 '<div class="trade">No warnings from these basic checks.</div>')+
 '<p class="muted">Important: largest token accounts are not necessarily unique owners. This is not a complete holder-concentration or rug-pull audit. It does not verify creator history, wallet clusters, locked liquidity, or trading restrictions.</p>';
