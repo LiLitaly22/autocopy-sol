@@ -232,5 +232,148 @@ detailBox.style.display='none';
 
 showWalletProfiles();
 </script>
+<section class="panel" id="scannerPanel">
+<h2>6. Solana Coin Scanner</h2>
+<p class="muted">Discover recent Solana token profiles and check available market data.</p>
+
+<div class="row">
+<span id="scannerStatus" class="muted">Ready to scan.</span>
+<button id="scanCoins">Scan Now</button>
+</div>
+
+<label>Minimum liquidity ($)</label>
+<input id="minLiquidity" type="number" value="5000" min="0">
+
+<label>Maximum pool age (hours)</label>
+<input id="maxAge" type="number" value="72" min="1">
+
+<div id="scannerResults" class="empty">
+Tap Scan Now to find candidates.
+</div>
+</section>
+
+<script>
+(function(){
+const btn=document.getElementById('scanCoins');
+const status=document.getElementById('scannerStatus');
+const output=document.getElementById('scannerResults');
+
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({
+'&':'&amp;','<':'&lt;','>':'&gt;',
+'"':'&quot;',"'":'&#39;'
+}[c]));
+
+const money=n=>'$'+Number(n||0).toLocaleString(
+undefined,{maximumFractionDigits:0}
+);
+
+btn.onclick=async()=>{
+btn.disabled=true;
+status.textContent='Scanning Solana token feeds...';
+output.textContent='Loading...';
+
+try{
+const [a,b]=await Promise.all([
+fetch('https://api.dexscreener.com/token-profiles/latest/v1'),
+fetch('https://api.dexscreener.com/token-boosts/latest/v1')
+]);
+
+if(!a.ok||!b.ok)throw Error('Feed unavailable');
+
+const [profiles,boosts]=await Promise.all([
+a.json(),b.json()
+]);
+
+const tokens=new Map();
+
+[...profiles,...boosts].forEach(t=>{
+if(t.chainId==='solana'&&t.tokenAddress){
+tokens.set(t.tokenAddress,t);
+}
+});
+
+const addresses=[...tokens.keys()].slice(0,30);
+
+if(!addresses.length){
+output.textContent='No recent Solana candidates found.';
+return;
+}
+
+const response=await fetch(
+'https://api.dexscreener.com/tokens/v1/solana/'+
+addresses.join(',')
+);
+
+if(!response.ok)throw Error('Pool lookup failed');
+
+const pairs=await response.json();
+const best=new Map();
+
+pairs.forEach(p=>{
+const mint=p.baseToken?.address;
+if(!mint)return;
+const old=best.get(mint);
+if(!old||(p.liquidity?.usd||0)>(old.liquidity?.usd||0)){
+best.set(mint,p);
+}
+});
+
+const min=Number(document.getElementById('minLiquidity').value)||0;
+const maxAge=Number(document.getElementById('maxAge').value)||72;
+const now=Date.now();
+
+const rows=[...best.values()].filter(p=>{
+const age=p.pairCreatedAt?
+(now-p.pairCreatedAt)/3600000:null;
+return (p.liquidity?.usd||0)>=min &&
+(age===null||age<=maxAge);
+}).sort((x,y)=>(y.volume?.h24||0)-(x.volume?.h24||0));
+
+if(!rows.length){
+output.textContent='No tokens matched your filters.';
+return;
+}
+
+output.innerHTML=rows.map(p=>{
+const age=p.pairCreatedAt?
+((now-p.pairCreatedAt)/3600000).toFixed(1)+' hours':
+'Unknown age';
+
+const buys=p.txns?.h24?.buys||0;
+const sells=p.txns?.h24?.sells||0;
+const liquidity=p.liquidity?.usd||0;
+const flags=[];
+
+if(liquidity<15000)flags.push('THIN LIQUIDITY');
+if(sells>buys*2&&sells>=10)flags.push('SELL PRESSURE');
+
+return `
+<div class="trade">
+<b>${esc(p.baseToken?.name)} (${esc(p.baseToken?.symbol)})</b>
+<div class="muted">${esc(p.dexId)} · ${age}</div>
+<div class="muted">
+Liquidity: ${money(liquidity)}<br>
+24h Volume: ${money(p.volume?.h24)}<br>
+Buys / Sells: ${buys} / ${sells}
+</div>
+<div class="muted">${flags.join(' · ')||'No basic warning flags'}</div>
+<a href="${esc(p.url)}" target="_blank"
+rel="noopener" style="color:#9fc2ff">
+View on DEX Screener
+</a>
+<code>${esc(p.baseToken?.address)}</code>
+</div>`;
+}).join('');
+
+status.textContent=rows.length+' candidates found.';
+}catch(e){
+output.textContent='Scanner error: '+e.message;
+status.textContent='Scan failed.';
+}finally{
+btn.disabled=false;
+}
+};
+})();
+</script>
 </body>
 </html>
