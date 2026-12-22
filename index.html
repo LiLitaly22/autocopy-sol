@@ -722,6 +722,7 @@ holderOwners.slice(0,10).map((h,i)=>
     }).join('')
   : '<div class="trade">No repeated direct SOL funding source found in the sampled transactions.</div>')+
   '<h3>Shared Transaction Fee Payers</h3>'+
+  
 (commonFeePayers.length
   ? commonFeePayers.map(([payer,wallets])=>
       '<div class="trade">'+
@@ -732,6 +733,17 @@ holderOwners.slice(0,10).map((h,i)=>
       '</div>'
     ).join('')
   : '<div class="trade">No shared fee payer found in the sampled transactions.</div>')+
+  '<h3>Wallet Relationship Map</h3>'+
+(walletRelationshipSummary.length
+  ? walletRelationshipSummary.map(edge =>
+      '<div class="trade">'+
+      '<b>'+esc(edge.reason)+'</b>'+
+      '<div class="muted">Wallet A: '+esc(edge.walletA)+'</div>'+
+      '<div class="muted">Wallet B: '+esc(edge.walletB)+'</div>'+
+      '<div class="muted">Evidence: '+esc(edge.evidence)+'</div>'+
+      '</div>'
+    ).join('')
+  : '<div class="trade">No wallet relationships identified in the sampled transactions.</div>')+
 '<h3>Warnings</h3>'+
 
 (flags.length?flags.map(x=>'<div class="trade">'+esc(x)+'</div>').join(''):
