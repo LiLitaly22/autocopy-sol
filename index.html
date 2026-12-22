@@ -680,6 +680,17 @@ holderOwners.slice(0,10).map((h,i)=>
         '</div>';
     }).join('')
   : '<div class="trade">No repeated direct SOL funding source found in the sampled transactions.</div>')+
+  '<h3>Shared Transaction Fee Payers</h3>'+
+(commonFeePayers.length
+  ? commonFeePayers.map(([payer,wallets])=>
+      '<div class="trade">'+
+      '<b>Possible shared fee payer</b>'+
+      '<div class="muted">'+esc(payer)+'</div>'+
+      '<div class="muted">Wallets: '+wallets.length+'</div>'+
+      '<div class="muted">'+wallets.map(esc).join('<br>')+'</div>'+
+      '</div>'
+    ).join('')
+  : '<div class="trade">No shared fee payer found in the sampled transactions.</div>')+
 '<h3>Warnings</h3>'+
 
 (flags.length?flags.map(x=>'<div class="trade">'+esc(x)+'</div>').join(''):
