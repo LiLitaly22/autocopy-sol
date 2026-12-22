@@ -506,7 +506,81 @@ for(let i=0;i<holders.length;i+=4){
   }));
   holderOwners.push(...accounts);
 }
+// Trace possible common SOL funders
+const fundingTraces = [];
 
+const walletsToTrace = [
+  ...new Set(
+    holderOwners
+      .map(h => h.owner)
+      .filter(w =>
+        w &&
+        !['Owner unavailable', 'Lookup failed'].includes(w)
+      )
+  )
+].slice(0, 10);
+
+for (const wallet of walletsToTrace) {
+  try {
+    const history = await call('getSignaturesForAddress', [
+      wallet,
+      { limit: 15 }
+    ]);
+
+    let funder = null;
+    let evidence = 'No direct SOL funding found in sample';
+
+    for (const item of history.slice().reverse()) {
+      const tx = await call('getTransaction', [
+        item.signature,
+        {
+          encoding: 'jsonParsed',
+          maxSupportedTransactionVersion: 0
+        }
+      ]);
+
+      const instructions = [
+        ...(tx?.transaction?.message?.instructions || []),
+        ...(tx?.meta?.innerInstructions || [])
+          .flatMap(x => x.instructions || [])
+      ];
+
+      const transfer = instructions.find(ix =>
+        ix.program === 'system' &&
+        ix.parsed?.type === 'transfer' &&
+        ix.parsed?.info?.destination === wallet
+      );
+
+      if (transfer) {
+        funder = transfer.parsed.info.source;
+        evidence = item.signature;
+        break;
+      }
+    }
+
+    fundingTraces.push({ wallet, funder, evidence });
+
+  } catch (e) {
+    fundingTraces.push({
+      wallet,
+      funder: null,
+      evidence: 'History lookup failed'
+    });
+  }
+}
+
+const funderCounts = {};
+
+for (const trace of fundingTraces) {
+  if (trace.funder) {
+    funderCounts[trace.funder] =
+      (funderCounts[trace.funder] || 0) + 1;
+  }
+}
+
+const commonFunders = Object.entries(funderCounts)
+  .filter(([wallet, count]) => count > 1)
+  .sort((a, b) => b[1] - a[1]);
 let pairs=[];
 if(pairsResponse.ok)pairs=await pairsResponse.json();
 
