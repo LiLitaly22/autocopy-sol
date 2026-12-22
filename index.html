@@ -627,6 +627,22 @@ holderOwners.slice(0,10).map((h,i)=>
 '<div class="muted">'+esc(creatorInfo.confidence)+'</div>'+
 '<b>Earliest transaction found</b>'+
 '<div class="muted">'+esc(creatorInfo.signature)+'</div></div>'+
+'<h3>Possible Shared Wallet Funding</h3>'+
+(commonFunders.length
+  ? commonFunders.map(([funder,count])=>{
+      const linked=fundingTraces
+        .filter(t=>t.funder===funder)
+        .map(t=>esc(t.wallet))
+        .join('<br>');
+
+      return '<div class="trade">'+
+        '<b>Common funding source</b>'+
+        '<div class="muted">'+esc(funder)+'</div>'+
+        '<div class="muted">Connected wallets: '+count+'</div>'+
+        '<div class="muted">'+linked+'</div>'+
+        '</div>';
+    }).join('')
+  : '<div class="trade">No repeated direct SOL funding source found in the sampled transactions.</div>')+
 '<h3>Warnings</h3>'+
 
 (flags.length?flags.map(x=>'<div class="trade">'+esc(x)+'</div>').join(''):
