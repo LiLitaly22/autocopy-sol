@@ -196,13 +196,67 @@ try {
 
   const tokens = data.result.value;
 
+    const tokens = data.result.value
+    .map(t => t.account.data.parsed.info)
+    .filter(info => Number(info.tokenAmount.uiAmountString || 0) > 0);
+
+  const mints = [...new Set(tokens.map(info => info.mint))].slice(0, 30);
+  let marketByMint = {};
+
+  if (mints.length) {
+    try {
+      const marketResponse = await fetch(
+        'https://api.dexscreener.com/tokens/v1/solana/' + mints.join(',')
+      );
+      if (marketResponse.ok) {
+        const pairs = await marketResponse.json();
+        (Array.isArray(pairs) ? pairs : []).forEach(pair => {
+          const mint = pair.baseToken?.address;
+          if (!mint || !mints.includes(mint)) return;
+          const liquidity = Number(pair.liquidity?.usd || 0);
+          if (!marketByMint[mint] ||
+              liquidity > marketByMint[mint].liquidity) {
+            marketByMint[mint] = {
+              name: pair.baseToken?.name || '',
+              symbol: pair.baseToken?.symbol || '',
+              price: Number(pair.priceUsd || 0),
+              liquidity
+            };
+          }
+        });
+      }
+    } catch (marketError) {
+      console.warn('Token market lookup unavailable:', marketError);
+    }
+  }
+
   holdings.innerHTML = tokens.length
-    ? tokens.map(t => {
-        const info = t.account.data.parsed.info;
-        return '<div class="trade"><b>' +
-          esc(info.mint) + '</b><span>' +
-          esc(info.tokenAmount.uiAmountString) +
-          ' tokens</span></div>';
+    ? tokens.map(info => {
+        const mint = info.mint;
+        const amount = Number(info.tokenAmount.uiAmountString || 0);
+        const market = marketByMint[mint];
+        const label = market?.name
+          ? market.name + (market.symbol ? ' (' + market.symbol + ')' : '')
+          : mint.slice(0, 8) + '...' + mint.slice(-6);
+        const price = market?.price > 0 ? market.price : 0;
+        const value = amount * price;
+
+        return '<div class="trade">' +
+          '<b>' + esc(label) + '</b>' +
+          '<div class="muted"><code>' + esc(mint) + '</code></div>' +
+          '<span>' + esc(amount.toLocaleString(undefined, {
+            maximumFractionDigits: 8
+          })) + ' tokens</span>' +
+          '<div class="muted">' +
+          (price > 0
+            ? 'Price: $' + price.toLocaleString(undefined, {
+                maximumFractionDigits: 10
+              }) + ' · Est. value: $' + value.toLocaleString(undefined, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+              })
+            : 'Market price unavailable') +
+          '</div></div>';
       }).join('')
     : 'No token holdings found.';
 
