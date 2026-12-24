@@ -205,24 +205,206 @@ method: 'POST',
 headers: {'Content-Type': 'application/json'},
 body: JSON.stringify({
 jsonrpc: '2.0',
-id: 2,
-method: 'getSignaturesForAddress',
-params: [w.address, {limit: 10}]
-})
-});
-const data = await response.json();
-if (data.error) throw Error(JSON.stringify(data.error));
-const txs = data.result || [];
-activity.innerHTML = txs.length ? txs.map(tx =>
-'<div class="trade"><b>' +
-(tx.err ? 'Failed transaction' : 'Successful transaction') +
-'</b><span>' +
-(tx.blockTime ? new Date(tx.blockTime * 1000).toLocaleString() : 'Time unavailable') +
-'</span><code>' + tx.signature.slice(0, 18) +
-'...</code></div>'
-).join('') : 'No recent transactions found.';
+try {
+  const rpcUrl = 'https://solana-rpc.publicnode.com';
+
+  const response = await fetch(rpcUrl, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'getSignaturesForAddress',
+      params: [w.address, {limit: 8}]
+    })
+  });
+
+  if (!response.ok) {
+    throw Error('Activity request HTTP ' + response.status);
+  }
+
+  const history = await response.json();
+
+  if (history.error) {
+    throw Error(JSON.stringify(history.error));
+  }
+
+  const signatures = history.result || [];
+
+  if (!signatures.length) {
+    activity.textContent = 'No recent transactions found.';
+  } else {
+    activity.textContent = 'Loading transaction details...';
+
+    const details = await Promise.all(
+      signatures.map(async item => {
+        try {
+          const txResponse = await fetch(rpcUrl, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+              jsonrpc: '2.0',
+              id: 3,
+              method: 'getTransaction',
+              params: [
+                item.signature,
+                {
+                  encoding: 'jsonParsed',
+                  maxSupportedTransactionVersion: 1
+                }
+              ]
+            })
+          });
+
+          if (!txResponse.ok) {
+            throw Error('Transaction lookup failed');
+          }
+
+          const txData = await txResponse.json();
+
+          if (txData.error) {
+            throw Error(txData.error.message || 'RPC error');
+          }
+
+          const tx = txData.result;
+
+          if (!tx) {
+            return {
+              signature: item.signature,
+              status: 'Details unavailable',
+              time: item.blockTime
+                ? new Date(item.blockTime * 1000).toLocaleString()
+                : 'Time unavailable'
+            };
+          }
+
+          const keys =
+            tx.transaction?.message?.accountKeys || [];
+
+          const walletIndex = keys.findIndex(k =>
+            (typeof k === 'string' ? k : k.pubkey) === w.address
+          );
+
+          let solChange = 0;
+
+          if (
+            walletIndex >= 0 &&
+            tx.meta?.preBalances &&
+            tx.meta?.postBalances
+          ) {
+            solChange =
+              (tx.meta.postBalances[walletIndex] -
+               tx.meta.preBalances[walletIndex]) / 1e9;
+          }
+
+          const tokenChanges = [];
+          const before = tx.meta?.preTokenBalances || [];
+          const after = tx.meta?.postTokenBalances || [];
+
+          const mints = new Set([
+            ...before
+              .filter(x => x.owner === w.address)
+              .map(x => x.mint),
+            ...after
+              .filter(x => x.owner === w.address)
+              .map(x => x.mint)
+          ]);
+
+          for (const mint of mints) {
+            const oldEntry = before.find(
+              x => x.owner === w.address && x.mint === mint
+            );
+
+            const newEntry = after.find(
+              x => x.owner === w.address && x.mint === mint
+            );
+
+            const oldAmount = Number(
+              oldEntry?.uiTokenAmount?.uiAmountString || 0
+            );
+
+            const newAmount = Number(
+              newEntry?.uiTokenAmount?.uiAmountString || 0
+            );
+
+            const change = newAmount - oldAmount;
+
+            if (Math.abs(change) > 0.000000001) {
+              tokenChanges.push({
+                mint,
+                change
+              });
+            }
+          }
+
+          return {
+            signature: item.signature,
+            status: tx.meta?.err ? 'FAILED' : 'SUCCESS',
+            time: item.blockTime
+              ? new Date(item.blockTime * 1000).toLocaleString()
+              : 'Time unavailable',
+            solChange,
+            fee: (tx.meta?.fee || 0) / 1e9,
+            tokenChanges
+          };
+
+        } catch (error) {
+          return {
+            signature: item.signature,
+            status: 'DETAIL LOOKUP FAILED',
+            time: item.blockTime
+              ? new Date(item.blockTime * 1000).toLocaleString()
+              : 'Time unavailable',
+            error: error.message
+          };
+        }
+      })
+    );
+
+    activity.innerHTML = details.map(tx => {
+      const solText = tx.solChange === undefined
+        ? 'SOL change unavailable'
+        : (tx.solChange >= 0 ? '+' : '') +
+          tx.solChange.toFixed(6) + ' SOL';
+
+      const tokenText = tx.tokenChanges?.length
+        ? tx.tokenChanges.map(t =>
+            '<div class="muted">' +
+            (t.change >= 0 ? '+' : '') +
+            t.change.toLocaleString() +
+            ' tokens · ' +
+            t.mint.slice(0, 8) + '...' +
+            '</div>'
+          ).join('')
+        : '<div class="muted">No token balance change detected</div>';
+
+      return `
+        <div class="trade">
+          <b>${esc(tx.status)}</b>
+          <div class="muted">${esc(tx.time)}</div>
+          <div>${esc(solText)}</div>
+          <div class="muted">
+            Network fee: ${
+              tx.fee === undefined
+                ? 'Unavailable'
+                : tx.fee.toFixed(6) + ' SOL'
+            }
+          </div>
+          ${tokenText}
+          <a href="https://solscan.io/tx/${encodeURIComponent(tx.signature)}"
+             target="_blank"
+             rel="noopener"
+             style="color:#9fc2ff">
+            View transaction
+          </a>
+        </div>
+      `;
+    }).join('');
+  }
+
 } catch(e) {
-activity.textContent = 'Could not load activity: ' + e.message;
+  activity.textContent =
+    'Could not load activity: ' + e.message;
 }
 }
 
