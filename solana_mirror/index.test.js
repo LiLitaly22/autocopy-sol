@@ -26,3 +26,28 @@ test("does not guess unknown transfer direction",()=>{
  const events=extractEvents([{type:"SWAP",signature:"sig6",accountData:[{account:A}],tokenTransfers:[{mint:M1,userAccount:A,tokenAmount:1}]}],[A]);
  assert.equal(events.length,0);
 });
+
+const USDC="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const {extractSwapBalanceDeltas}=await import("./src/index.js");
+function balanceTx({signature="balance-swap",wallet=A,tokenMint=M1,preToken=0,postToken=1000000,preUsdc=50000000,postUsdc=0,preSol=1000000000,postSol=900000000,fee=5000}={}){
+ return {signature,slot:10,blockTime:100,transaction:{signatures:[signature],message:{accountKeys:[wallet]}},meta:{err:null,fee,preBalances:[preSol],postBalances:[postSol],preTokenBalances:[{owner:wallet,mint:tokenMint,uiTokenAmount:{amount:String(preToken),decimals:6}},{owner:wallet,mint:USDC,uiTokenAmount:{amount:String(preUsdc),decimals:6}}],postTokenBalances:[{owner:wallet,mint:tokenMint,uiTokenAmount:{amount:String(postToken),decimals:6}},{owner:wallet,mint:USDC,uiTokenAmount:{amount:String(postUsdc),decimals:6}}]}};
+}
+test("reconstructs a BUY from opposing token and USDC balance deltas",()=>{
+ const e=extractSwapBalanceDeltas(balanceTx(),A);
+ assert.equal(e.length,1);assert.equal(e[0].side,"BUY");assert.equal(e[0].tokenAmount,1);assert.equal(e[0].quoteMint,USDC);assert.equal(e[0].quoteAmount,50);
+});
+test("reconstructs a SELL from opposing token and SOL balance deltas",()=>{
+ const tx=balanceTx({signature:"sell",preToken:1000000,postToken:0,preUsdc:0,postUsdc:0,preSol:900000000,postSol:1000000000});
+ const e=extractSwapBalanceDeltas(tx,A);
+ assert.equal(e.length,1);assert.equal(e[0].side,"SELL");assert.equal(e[0].quoteAmount,0.1);
+});
+test("does not classify a one-sided token transfer as a swap",()=>{
+ const tx=balanceTx({preUsdc:0,postUsdc:0,preSol:1000000000,postSol:1000000000});
+ assert.deepEqual(extractSwapBalanceDeltas(tx,A),[]);
+});
+test("does not parse failed or unrelated wallet transactions",()=>{
+ const failed=balanceTx();failed.meta.err={InstructionError:[0,"Custom"]};
+ const unrelated=balanceTx();unrelated.transaction.message.accountKeys=[B];
+ assert.deepEqual(extractSwapBalanceDeltas(failed,A),[]);
+ assert.deepEqual(extractSwapBalanceDeltas(unrelated,A),[]);
+});
