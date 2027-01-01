@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {rebuildParallelPaperSnapshot} from "./src/parallel-paper-persistence.js";
-function fakeDb(){const calls=[];return {calls,prepare(sql){return {sql,values:[],bind(...values){return {sql,values};},run:async()=>{calls.push({kind:"run",sql,values:[]});return {success:true};}};},batch:async statements=>{calls.push({kind:"batch",statements});return statements.map(()=>({success:true}));}};}
+function fakeDb(){
+ const calls=[];
+ const statement=(sql,values=[])=>({sql,values,run:async()=>{calls.push({kind:"run",sql,values});return {success:true};}});
+ return {calls,prepare(sql){return {bind(...values){return statement(sql,values);},run:async()=>{calls.push({kind:"run",sql,values:[]});return {success:true};}};},batch:async statements=>{calls.push({kind:"batch",statements});return statements.map(()=>({success:true}));}};
+}
 test("persists a complete 158-account snapshot and only then activates it",async()=>{
  const db=fakeDb(),wallets=Array.from({length:13},(_,i)=>"wallet-"+i);
  const r=await rebuildParallelPaperSnapshot(db,[],wallets,{runId:"run-1",nowSeconds:100});
