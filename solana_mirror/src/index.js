@@ -95,8 +95,12 @@ async function trackedWalletAddresses(env){
 }
 
 async function rebuildExitProfile(env,wallet){
- const rows=await env.DB.prepare("SELECT wallet,mint,side,token_amount,block_time,slot FROM reconciled_wallet_swaps WHERE wallet=? ORDER BY block_time ASC,slot ASC LIMIT 20000").bind(wallet).all();
- const events=(rows.results||[]).filter(x=>Number.isFinite(Number(x.block_time))).map(x=>({wallet:x.wallet,mint:x.mint,side:x.side,tokenAmount:Number(x.token_amount),timeSeconds:Number(x.block_time),slot:x.slot,classification:"instruction-reconciled"}));
+ const events=[];let offset=0,hasMore=true;
+ while(hasMore&&offset<100000){
+  const rows=await env.DB.prepare("SELECT wallet,mint,side,token_amount,block_time,slot FROM reconciled_wallet_swaps WHERE wallet=? ORDER BY block_time ASC,slot ASC LIMIT 1000 OFFSET ?").bind(wallet,offset).all();
+  const batch=rows.results||[];events.push(...batch.filter(x=>Number.isFinite(Number(x.block_time))).map(x=>({wallet:x.wallet,mint:x.mint,side:x.side,tokenAmount:Number(x.token_amount),timeSeconds:Number(x.block_time),slot:x.slot,classification:"instruction-reconciled"})));
+  offset+=batch.length;hasMore=batch.length===1000;
+ }
  const profile=buildWalletExitProfiles(events)[wallet];
  if(!profile)return null;
  const {sampleCycles,...summary}=profile;
@@ -169,7 +173,6 @@ export default {async fetch(req,env){
     const page=await response.json();if(!Array.isArray(page.data))throw new Error("Helius Parsed Events returned invalid history page");
     for(const item of page.data){
      const parsed=item.parsed;if(item.parserStatus!=="OK"||parsed?.summary?.type!=="swap"||parsed?.transactionStatus!=="OK")continue;
-     const current=await env.DB.prepare("SELECT token_amount FROM wallet_position_state WHERE wallet=? AND mint=?").bind(wallet,"").first();
      const d=parsed.summary.parsedData||{},input=d.input_mint,output=d.output_mint;
      const target=([ "So11111111111111111111111111111111111111112","EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v","Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB" ].includes(input))?output:input;
      if(!target)continue;
