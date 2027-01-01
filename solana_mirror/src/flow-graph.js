@@ -1,6 +1,6 @@
 // On-chain flow graph and token-rotation research. Links are evidence signals, not identity claims.
 const n=v=>Number.isFinite(Number(v))?Number(v):0;
-const key=(a,b)=>[a,b].sort().join("|");
+const key=(a,b)=>`${a}>${b}`;
 export function analyzeWalletFlows({transfers=[],swaps=[],quoteMints=[]}={}){
  const quotes=new Set(quoteMints);
  const edges=new Map(), funders=new Map(), funded=new Map(), rotations=[], links=[];
@@ -26,7 +26,7 @@ export function analyzeWalletFlows({transfers=[],swaps=[],quoteMints=[]}={}){
     lastQuoteSale={wallet,mint:s.mint,quoteMint:quote,quoteUsd:n(s.quoteUsd??s.usdValue),time:n(s.blockTime),signature:s.signature};
    } else if(s.side==="BUY" && lastQuoteSale && n(s.blockTime)>=lastQuoteSale.time && n(s.blockTime)-lastQuoteSale.time<=3600){
     const buyQuote=s.quoteMint||s.counterMint||null;
-    if(!buyQuote||buyQuote===lastQuoteSale.quoteMint){
+    if(buyQuote && buyQuote===lastQuoteSale.quoteMint){
      rotations.push({wallet,fromMint:lastQuoteSale.mint,toMint:s.mint,quoteMint:lastQuoteSale.quoteMint,priorSaleUsd:lastQuoteSale.quoteUsd,secondsBetween:n(s.blockTime)-lastQuoteSale.time,saleSignature:lastQuoteSale.signature,buySignature:s.signature,relationship:"same-wallet quote-asset rotation candidate"});
      lastQuoteSale=null;
     }
