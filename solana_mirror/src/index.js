@@ -115,7 +115,7 @@ export default {async fetch(req,env){
      const stored={...tx,signature:sig};
      txStatements.push(env.DB.prepare("INSERT OR IGNORE INTO wallet_transactions(wallet,signature,slot,block_time,raw_json) VALUES(?,?,?,?,?)").bind(wallet,sig,tx.slot??null,tx.blockTime??null,JSON.stringify(stored)));
      for(const e of extractSwapBalanceDeltas(stored,wallet)){
-      eventStatements.push(env.DB.prepare("INSERT OR IGNORE INTO observed_swaps(signature,wallet,mint,side,token_amount,quote_amount,slot,block_time,source,raw_json) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(sig,wallet,e.mint,e.side,e.tokenAmount,e.quoteAmount,e.slot,e.blockTime,e.source,JSON.stringify(e.raw)));
+      eventStatements.push(env.DB.prepare("INSERT OR IGNORE INTO observed_swaps(signature,wallet,mint,side,token_amount,quote_amount,quote_mint,fee_lamports,slot,block_time,source,raw_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").bind(sig,wallet,e.mint,e.side,e.tokenAmount,e.quoteAmount,e.quoteMint,e.feeLamports,e.slot,e.blockTime,e.source,JSON.stringify(e)));
      }
     }
     for(let i=0;i<txStatements.length;i+=100){
