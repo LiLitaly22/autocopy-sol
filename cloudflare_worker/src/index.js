@@ -80,9 +80,14 @@ async function evaluatePair(env, pair) {
 }
 export default {
   async scheduled(_event, env, ctx) {
-    ctx.waitUntil(Promise.all(PAIRS.map(pair => evaluatePair(env, pair).catch(err => {
-      console.error(`Pair ${pair} failed`, err);
-    }))));
+    // Process pairs sequentially so their shared cash and exposure limits cannot race.
+    for (const pair of PAIRS) {
+      try {
+        await evaluatePair(env, pair);
+      } catch (err) {
+        console.error(`Pair ${pair} failed`, err);
+      }
+    }
   },
   async fetch(request, env) {
     const url = new URL(request.url);
