@@ -84,6 +84,13 @@ export function extractSwapBalanceDeltas(entry,wallet){
  }
  return events;
 }
+
+async function trackedWalletAddresses(env){
+ const rows=await env.DB.prepare("SELECT address FROM tracked_wallets WHERE enabled=1 ORDER BY added_at,address").all();
+ const db=(rows.results||[]).map(x=>x.address).filter(Boolean);
+ const configured=(env.TRACKED_WALLETS||"").split(",").map(x=>x.trim()).filter(Boolean);
+ return [...new Set(db.length?db:configured)];
+}
 export default {async fetch(req,env){
  const url=new URL(req.url);
  if(req.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"solana-smart-money-mirror",mode:"paper-only"});
@@ -96,11 +103,41 @@ export default {async fetch(req,env){
   const states=await env.DB.prepare("SELECT wallet,pagination_token,completed,pages_synced,transactions_synced,updated_at FROM wallet_sync_state ORDER BY wallet").all();
   return json({ok:true,mode:"historical-read-only",wallets:states.results||[]});
  }
+ if(req.method==="GET"&&url.pathname==="/research/wallets"){
+  const wallets=await trackedWalletAddresses(env);
+  const rows=await env.DB.prepare("SELECT address,label,enabled,added_at FROM tracked_wallets ORDER BY label").all();
+  return json({ok:true,count:wallets.length,limit:100,source:(rows.results||[]).length?"d1":"worker-config",wallets:rows.results?.length?rows.results:wallets.map(address=>({address,label:address,enabled:1}))});
+ }
+ if(req.method==="POST"&&url.pathname==="/admin/wallets"){
+  if(!env.ADMIN_SECRET||!safeEq(req.headers.get("authorization")||"","Bearer "+env.ADMIN_SECRET))return json({error:"unauthorized"},401);
+  let body;try{body=await req.json();}catch{return json({error:"invalid JSON"},400);}
+  const address=String(body.address||"").trim(),label=String(body.label||address).trim().slice(0,80),enabled=body.enabled===false?0:1;
+  if(!isSolanaPublicKey(address))return json({error:"address must be a valid 32-byte Solana public key"},400);
+  const existing=await env.DB.prepare("SELECT COUNT(*) AS n FROM tracked_wallets WHERE enabled=1").first();
+  const already=await env.DB.prepare("SELECT address FROM tracked_wallets WHERE address=?").bind(address).first();
+  if(!already&&enabled&&(existing?.n||0)>=100)return json({error:"100-wallet monitoring limit reached"},409);
+  await env.DB.prepare("INSERT INTO tracked_wallets(address,label,enabled) VALUES(?,?,?) ON CONFLICT(address) DO UPDATE SET label=excluded.label,enabled=excluded.enabled").bind(address,label,enabled).run();
+  return json({ok:true,address,label,enabled,webhookSyncRequired:true,note:"Run POST /admin/sync-helius-webhook to update Helius monitoring."},201);
+ }
+ if(req.method==="POST"&&url.pathname==="/admin/sync-helius-webhook"){
+  if(!env.ADMIN_SECRET||!safeEq(req.headers.get("authorization")||"","Bearer "+env.ADMIN_SECRET))return json({error:"unauthorized"},401);
+  if(!env.HELIUS_API_KEY||!env.WEBHOOK_SECRET)return json({error:"HELIUS_API_KEY and WEBHOOK_SECRET are required"},503);
+  const wallets=await trackedWalletAddresses(env);if(!wallets.length||wallets.length>100)return json({error:"Configure 1 to 100 tracked wallets first"},409);
+  const setting=await env.DB.prepare("SELECT value FROM worker_settings WHERE key='helius_webhook_id'").first();
+  const webhookURL=new URL(req.url).origin+"/webhook/helius";
+  const body={webhookURL,transactionTypes:["SWAP"],accountAddresses:wallets,webhookType:"enhanced",authHeader:"Bearer "+env.WEBHOOK_SECRET};
+  const endpoint="https://api-mainnet.helius-rpc.com/v0/webhooks"+(setting?.value?"/"+encodeURIComponent(setting.value):"")+"?api-key="+encodeURIComponent(env.HELIUS_API_KEY);
+  const response=await fetch(endpoint,{method:setting?.value?"PUT":"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
+  const result=await response.json();if(!response.ok)return json({error:"Helius webhook update failed",status:response.status,details:result},502);
+  const id=result.webhookID||setting?.value;if(!id)return json({error:"Helius did not return a webhook ID",details:result},502);
+  await env.DB.prepare("INSERT INTO worker_settings(key,value) VALUES('helius_webhook_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(id).run();
+  return json({ok:true,webhookID:id,webhookURL,monitoredWallets:wallets.length,transactionTypes:["SWAP"],active:result.active??null});
+ }
  if(req.method==="POST"&&url.pathname==="/admin/backfill"){
   if(!env.ADMIN_SECRET||!safeEq(req.headers.get("authorization")||"","Bearer "+env.ADMIN_SECRET))return json({error:"unauthorized"},401);
   if(!env.HELIUS_API_KEY)return json({error:"HELIUS_API_KEY is not configured"},503);
-  const wallets=(env.TRACKED_WALLETS||"").split(",").map(x=>x.trim()).filter(Boolean);
-  if(wallets.length!==4||wallets.some(x=>!isSolanaPublicKey(x)))return json({error:"TRACKED_WALLETS must contain exactly four valid 32-byte Solana public keys"},409);
+  const wallets=await trackedWalletAddresses(env);
+  if(!wallets.length||wallets.length>100||wallets.some(x=>!isSolanaPublicKey(x)))return json({error:"Configure 1 to 100 valid tracked wallet addresses"},409);
   let maxPages=1;try{const b=await req.json();maxPages=Math.max(1,Math.min(3,Number(b.maxPages)||1));}catch{}
   const report=[];
   for(const wallet of wallets){
@@ -138,8 +175,8 @@ export default {async fetch(req,env){
  if(req.method==="POST"&&url.pathname==="/admin/backfill-failures"){
   if(!env.ADMIN_SECRET||!safeEq(req.headers.get("authorization")||"","Bearer "+env.ADMIN_SECRET))return json({error:"unauthorized"},401);
   if(!env.HELIUS_API_KEY)return json({error:"HELIUS_API_KEY is not configured"},503);
-  const wallets=(env.TRACKED_WALLETS||"").split(",").map(x=>x.trim()).filter(Boolean);
-  if(wallets.length!==4||wallets.some(x=>!isSolanaPublicKey(x)))return json({error:"TRACKED_WALLETS must contain exactly four valid 32-byte Solana public keys"},409);
+  const wallets=await trackedWalletAddresses(env);
+  if(!wallets.length||wallets.length>100||wallets.some(x=>!isSolanaPublicKey(x)))return json({error:"Configure 1 to 100 valid tracked wallet addresses"},409);
   let maxPages=1;try{const b=await req.json();maxPages=Math.max(1,Math.min(3,Number(b.maxPages)||1));}catch{}
   const report=[];
   for(const wallet of wallets){
@@ -176,8 +213,8 @@ export default {async fetch(req,env){
  }
  if(req.method==="POST"&&url.pathname==="/webhook/helius"){
   if(!env.WEBHOOK_SECRET||!safeEq(req.headers.get("authorization")||"","Bearer "+env.WEBHOOK_SECRET))return json({error:"unauthorized"},401);
-  const wallets=(env.TRACKED_WALLETS||"").split(",").map(x=>x.trim()).filter(Boolean);
-  if(wallets.length!==4||wallets.some(x=>!isSolanaPublicKey(x)))return json({error:"TRACKED_WALLETS must contain exactly four valid 32-byte Solana public keys"},409);
+  const wallets=await trackedWalletAddresses(env);
+  if(!wallets.length||wallets.length>100||wallets.some(x=>!isSolanaPublicKey(x)))return json({error:"Configure 1 to 100 valid tracked wallet addresses"},409);
   let payload;try{payload=await req.json();}catch{return json({error:"invalid JSON"},400);}
   const events=extractEvents(payload,wallets);let inserted=0,signals=0;
   for(const e of events){
