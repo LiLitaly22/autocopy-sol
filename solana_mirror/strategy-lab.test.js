@@ -26,3 +26,37 @@ test("rejects provisional balance-delta candidates",()=>{
  const r=runStrategyLab([{...base,type:"BUY",classification:"balance-delta-candidate",wallet:W1,timeSeconds:100,signature:"b1"}]);
  assert.equal(r.every(x=>x.orders.length===0),true);
 });
+
+test("post-source-sale strategies wait exactly their configured delay",()=>{
+ const events=[
+  {...base,type:"BUY",wallet:W1,timeSeconds:100,signature:"b1"},
+  {...base,type:"SELL",wallet:W1,timeSeconds:120,priceUsd:0.9,sourceSoldFraction:1,signature:"s1"},
+  {type:"MARK",mint:M,timeSeconds:129,priceUsd:1.1},
+  {type:"MARK",mint:M,timeSeconds:130,priceUsd:1.1},
+  {type:"MARK",mint:M,timeSeconds:140,priceUsd:1.1},
+  {type:"MARK",mint:M,timeSeconds:150,priceUsd:1.1}
+ ];
+ const r=runStrategyLab(events,{feeBps:0,slippageBps:0});
+ assert.equal(find(r,"delay10").closedTradeDetails[0].closedAt,130);
+ assert.equal(find(r,"delay20").closedTradeDetails[0].closedAt,140);
+ assert.equal(find(r,"delay30").closedTradeDetails[0].closedAt,150);
+});
+test("partial source exits accumulate realized PnL across the full paper position",()=>{
+ const r=runStrategyLab([
+  {...base,type:"BUY",wallet:W1,timeSeconds:100,signature:"b1"},
+  {...base,type:"SELL",wallet:W1,timeSeconds:110,priceUsd:1.2,sourceSoldFraction:0.5,signature:"s1"},
+  {...base,type:"SELL",wallet:W1,timeSeconds:120,priceUsd:1.1,sourceSoldFraction:1,signature:"s2"}
+ ],{feeBps:0,slippageBps:0});
+ const trade=find(r,"mirror").closedTradeDetails[0];
+ assert.equal(trade.netPnlUsd,1.5);
+ assert.equal(find(r,"mirror").closedTrades,1);
+});
+test("leader strategy only enters when event names the active leader",()=>{
+ const r=runStrategyLab([
+  {...base,type:"BUY",wallet:W1,timeSeconds:100,activeLeaderWallet:W2,signature:"b1"},
+  {...base,type:"BUY",wallet:W2,timeSeconds:101,activeLeaderWallet:W2,signature:"b2"},
+  {...base,type:"SELL",wallet:W2,timeSeconds:110,priceUsd:1.1,sourceSoldFraction:1,signature:"s2"}
+ ],{feeBps:0,slippageBps:0});
+ assert.equal(find(r,"leader").orders.filter(x=>x.side==="BUY").length,1);
+ assert.equal(find(r,"leader").closedTrades,1);
+});
