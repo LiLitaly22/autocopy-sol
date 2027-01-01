@@ -20,8 +20,9 @@ export function analyzeWallet(events) {
         buys++;p.qty+=q;if(usd>0)p.cost+=usd+fee;else p.costBasisComplete=false;p.buyCount++;if(p.firstBuy===null)p.firstBuy=t||null;
       }else{
         sells++;const sold=Math.min(q,p.qty),avg=p.qty>0?p.cost/p.qty:0;
-        if(sold>0 && usd>0){const proceeds=usd*(sold/q)-fee*(sold/q);const cost=avg*sold;closed.push({mint:e.mint,quantity:sold,costUsd:cost,proceedsUsd:proceeds,pnlUsd:proceeds-cost,holdingSeconds:p.firstBuy&&t?Math.max(0,t-p.firstBuy):null});p.cost=Math.max(0,p.cost-cost);p.qty=Math.max(0,p.qty-sold);}
-        else ambiguous++;
+        if(sold>0 && usd>0 && p.costBasisComplete){const proceeds=usd*(sold/q)-fee*(sold/q);const cost=avg*sold;closed.push({mint:e.mint,quantity:sold,costUsd:cost,proceedsUsd:proceeds,pnlUsd:proceeds-cost,holdingSeconds:p.firstBuy&&t?Math.max(0,t-p.firstBuy):null});p.cost=Math.max(0,p.cost-cost);p.qty=Math.max(0,p.qty-sold);}
+        else {ambiguous++;p.qty=Math.max(0,p.qty-sold);if(p.qty>0)p.costBasisComplete=false;}
+        if(p.qty<=1e-12){p.qty=0;p.cost=0;p.costBasisComplete=true;p.firstBuy=null;}
         p.sellCount++;
       }
       positions.set(e.mint,p);
