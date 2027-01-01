@@ -35,3 +35,13 @@ test("provisional swap candidates never create paper buys",()=>{
  const r=runParallelPaperLab([{...base,type:"BUY",classification:"balance-delta-candidate",wallet:W1,timeSeconds:100}]);
  assert.ok(r.every(x=>x.orders.length===0));
 });
+
+test("13 watched wallets create 158 independent accounts (12 each plus two global)",()=>{
+ const wallets=Array.from({length:13},(_,i)=>"wallet-"+i);
+ const r=runParallelPaperLab([],{wallets});
+ assert.equal(PAPER_THEORIES.length,14);
+ assert.equal(r.length,158);
+ assert.equal(r.filter(x=>x.strategy==="consensus").length,1);
+ assert.equal(r.filter(x=>x.strategy==="leader").length,1);
+ for(const w of wallets)assert.equal(r.filter(x=>x.wallet===w).length,12);
+});
