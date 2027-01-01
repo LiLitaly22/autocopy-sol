@@ -44,6 +44,8 @@ jobs:
           PY
       - name: Initialize dedicated Solana D1 schema
         run: npx wrangler d1 execute solana-smart-money-mirror --remote --file=solana_mirror/schema.sql --config solana_mirror/wrangler.toml
+      - name: Seed tracked wallet research cohort
+        run: npx wrangler d1 execute solana-smart-money-mirror --remote --file=solana_mirror/tracked-wallets.sql --config solana_mirror/wrangler.toml
       - name: Initialize isolated paper trading ledger
         run: npx wrangler d1 execute solana-smart-money-mirror --remote --file=solana_mirror/paper-schema.sql --config solana_mirror/wrangler.toml
       - name: Upload Helius and admin secrets
