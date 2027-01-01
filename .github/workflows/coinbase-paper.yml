@@ -1,0 +1,23 @@
+name: Coinbase paper bot checks
+on:
+  push:
+    branches: [coinbase-sol-paper-bot]
+    paths:
+      - "coinbase_bot/**"
+      - ".github/workflows/coinbase-paper.yml"
+  pull_request:
+    branches: [coinbase-sol-paper-bot]
+    paths:
+      - "coinbase_bot/**"
+      - ".github/workflows/coinbase-paper.yml"
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r coinbase_bot/requirements.txt
+      - run: python -m compileall -q coinbase_bot
+      - run: cd coinbase_bot && python -m unittest discover -p "test_*.py"
