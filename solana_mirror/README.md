@@ -161,19 +161,32 @@ The immediate research question is strictly historical: for each of the four wat
 The next data requirement is complete historical successful transactions for all four addresses and instruction-level swap decoding. The current Worker backfill stores raw transactions and provisional balance-delta candidates, but the FIFO study must only receive reconciled swap events. Until Cloudflare D1 and Helius are deployed/configured and backfill is completed, no wallet-specific exit-rate results can honestly be reported.
 
 
-## Parallel strategy laboratory (new; paper-only)
-`src/strategy-lab.js` runs independent virtual accounts for eight competing theories:
+## Parallel strategy laboratory (expanded; paper-only)
+`src/strategy-lab.js` runs independent virtual accounts for twelve competing theories:
 1. Immediate source-wallet copy.
 2. Exit 5 seconds before the source wallet's historical median holding-time estimate.
 3. Exit 10 seconds before that estimate.
 4. Exit 20 seconds before that estimate.
-5. Wait 20 seconds after the source wallet sells, then exit on a measured rebound in price and buy pressure; force an exit at the configured maximum wait.
-6. Require two distinct watched wallets to buy the same mint within a 60-second consensus window.
-7. Follow the currently selected best-performing wallet.
-8. Exit at the source wallet's median holding time.
+5. Exit 30 seconds before that estimate.
+6. Exit 10 seconds after the source wallet sells.
+7. Exit 20 seconds after the source wallet sells.
+8. Exit 30 seconds after the source wallet sells.
+9. Wait at least 20 seconds after a source sale, then exit on measured rebound price and buy pressure; force an exit at the configured maximum wait.
+10. Require two distinct watched wallets to buy the same mint within a 60-second consensus window and use sell consensus for exits.
+11. Follow the currently selected best-performing wallet (the event stream must carry the active leader chosen by the rolling ranker).
+12. Exit at the source wallet's median holding time.
 
-Every strategy has its own virtual cash, positions, orders, fees, slippage and realized P&L. Events must be instruction-reconciled. Market marks must provide executable-price observations; wallet buy/sell signals alone are not assumed to be fills. The engine is a deterministic replay/simulation module with tests. It is not yet connected to the Worker webhook, a live market quote stream, or a scheduled mark evaluator, so it does not create running paper trades until those adapters are completed and deployed.
+Every strategy has its own virtual cash, positions, orders, fees, slippage and realized P&L. Partial exits accumulate into the final position P&L rather than counting only the last partial sale. Events must be instruction-reconciled. Market marks must provide executable-price observations; wallet buy/sell signals alone are not assumed to be fills. The engine is a deterministic replay/simulation module with tests.
 
-Compare strategies using net realized P&L, win rate, profit factor, drawdown, trade count, average/median holding time, exposure time and open inventory. Require a meaningful sample and out-of-sample period before promoting any strategy. Do not select on win rate alone.
+**Deployment/readiness boundary:** this laboratory is not yet connected to the Worker webhook, an instruction-level swap decoder, an executable Jupiter quote adapter, a live market-price/pressure feed, or persistent paper-ledger writes. The Cloudflare deploy workflow also requires the dedicated Solana D1 database ID and GitHub Actions secrets. The existing Coinbase D1 database must never be reused. Therefore no continuous paper trading is currently running and no paper fills are being counted yet.
+
+The next implementation steps are:
+1. Complete instruction-level decoding and quote/price enrichment for watched-wallet swaps.
+2. Connect normalized events and market marks to all twelve isolated strategy accounts.
+3. Persist every paper order, fill, fee, open position, and equity snapshot to the Solana-only D1 ledger.
+4. Deploy the Worker and verify live ingestion, paper fills, and restart-safe balances.
+5. Compare strategies on a rolling basis with sample-size checks and out-of-sample results.
+
+Compare strategies using net realized P&L, unrealized P&L, win rate, profit factor, drawdown, trade count, average/median holding time, exposure time, and open inventory. Require a meaningful sample and out-of-sample period before promoting any strategy. Do not select on win rate alone.
 
 Paper-only remains mandatory. No live order signing or submission is implemented.
