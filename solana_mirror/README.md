@@ -32,3 +32,21 @@ Use Jupiter Token API metadata and risk indicators, current liquidity/market dat
 
 ## Safety
 Paper-only. No wallet secret, seed phrase, signing key, or live order endpoint. No strategy should be promoted based on reported wallet win rate alone.
+
+
+## Wallet relationship and token-flow research
+The `src/flow-graph.js` module builds an evidence graph from parsed native/token transfers and swap events:
+- directed wallet-to-wallet transfer edges with counts, mints and USD amounts where supplied;
+- observed incoming funders and outgoing recipients;
+- shared-funder candidate links between watched wallets;
+- same-wallet quote-asset rotation candidates (for example, sell TOKEN A into USDC, then buy TOKEN B within a configurable research window).
+
+Interpretation rules:
+- Do not infer a real-world person's identity from public wallet activity.
+- Shared funders, common timing, common DEX routes or repeated counterparties are weak-to-moderate clustering signals only. Exchanges, custodians, relayers, market makers and payment flows can create false links.
+- A token rotation is not proof that the proceeds from one sale funded the next purchase; SOL/USDC are fungible. Label these as candidate flows, with transaction signatures and timestamps for manual review.
+- Follow transfer trails only across public on-chain addresses and publicly labeled services; do not deanonymize people or claim beneficial ownership without independent evidence.
+- Require multi-signal confidence, e.g. repeated direct funding, repeated synchronized trades, same token/amount patterns, and no known exchange/custody intermediary, before marking wallets as likely coordinated. Preserve contrary evidence.
+
+## Data provenance
+Every graph edge and rotation should retain source signatures, slot/time, mint, amount, parser/source, and confidence. Never collapse transfers, swaps, liquidity actions, fees, rent, wrapped-SOL operations or internal token-account movements into a single generic "money flow".
