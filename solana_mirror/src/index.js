@@ -52,8 +52,12 @@ export function extractSwapBalanceDeltas(entry,wallet){
  const fee=Number(meta.fee??0);
  const nativeDelta=nativePost-nativePre+fee;
  const events=[];
- for(const [mint,d] of deltas){
-  if(mint===WSOL_MINT)continue;
+ // A single wallet transaction can touch multiple non-quote mints (for example,
+ // token-to-token routes). The aggregate SOL/USDC delta cannot be safely assigned
+ // to each mint, so retain those transactions as raw history for instruction parsing.
+ const tradedMints=[...deltas.entries()].filter(([mint,d])=>mint!==USDC_MINT&&mint!==WSOL_MINT&&d.post!==d.pre);
+ if(tradedMints.length!==1)return [];
+ for(const [mint,d] of tradedMints){
   const rawDelta=d.post-d.pre;if(rawDelta===0n)continue;
   const amount=Number(rawDelta<0n?-rawDelta:rawDelta)/10**d.decimals;
   const tokenDirection=rawDelta>0n?"BUY":"SELL";
