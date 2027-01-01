@@ -33,7 +33,7 @@ export function normalizeParsedWalletSwap(envelope,wallet,positionBefore=null){
  if(!recognizedInstruction)return null;
  const blockTime=Number(p.blockTime);
  return {
-  signature:envelope.signature,wallet,mint,side,tokenAmount,quoteMint,quoteAmount,
+  signature:envelope.signature,wallet,mint,side,tokenAmount,tokenDecimals:Number(transfers.find(t=>t.mint===mint)?.rawTokenAmount?.decimals??transfers.find(t=>t.mint===mint)?.decimals??0),quoteMint,quoteAmount,
   priceInQuote:quoteAmount/tokenAmount,priceUsd:quoteMint===USDC||quoteMint===USDT?quoteAmount/tokenAmount:null,
   sourceSoldFraction,blockTime:Number.isFinite(blockTime)?blockTime:null,
   slot:Number(p.slot)||null,protocol:d.protocol||null,
