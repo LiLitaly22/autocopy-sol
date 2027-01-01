@@ -39,7 +39,7 @@ test("reconstructs a BUY from opposing token and USDC balance deltas",()=>{
 test("reconstructs a SELL from opposing token and SOL balance deltas",()=>{
  const tx=balanceTx({signature:"sell",preToken:1000000,postToken:0,preUsdc:0,postUsdc:0,preSol:900000000,postSol:1000000000});
  const e=extractSwapBalanceDeltas(tx,A);
- assert.equal(e.length,1);assert.equal(e[0].side,"SELL");assert.equal(e[0].quoteAmount,0.1);
+ assert.equal(e.length,1);assert.equal(e[0].side,"SELL");assert.equal(e[0].quoteAmount,0.100005); // gross SOL proceeds reconstructed before the separately recorded fee
 });
 test("does not classify a one-sided token transfer as a swap",()=>{
  const tx=balanceTx({preUsdc:0,postUsdc:0,preSol:1000000000,postSol:1000000000});
