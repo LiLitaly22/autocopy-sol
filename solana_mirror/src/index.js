@@ -107,7 +107,38 @@ async function rebuildExitProfile(env,wallet){
  await env.DB.prepare("INSERT INTO wallet_exit_profiles(wallet,completed_positions,first_sale_samples,median_first_sell_seconds,average_first_sell_seconds,median_full_exit_seconds,average_full_exit_seconds,average_first_sale_fraction,median_first_sale_fraction,average_sell_fraction_remaining,median_sell_fraction_remaining,profile_json,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(wallet) DO UPDATE SET completed_positions=excluded.completed_positions,first_sale_samples=excluded.first_sale_samples,median_first_sell_seconds=excluded.median_first_sell_seconds,average_first_sell_seconds=excluded.average_first_sell_seconds,median_full_exit_seconds=excluded.median_full_exit_seconds,average_full_exit_seconds=excluded.average_full_exit_seconds,average_first_sale_fraction=excluded.average_first_sale_fraction,median_first_sale_fraction=excluded.median_first_sale_fraction,average_sell_fraction_remaining=excluded.average_sell_fraction_remaining,median_sell_fraction_remaining=excluded.median_sell_fraction_remaining,profile_json=excluded.profile_json,updated_at=CURRENT_TIMESTAMP").bind(wallet,profile.completedPositions,profile.firstSaleSamples,profile.medianFirstSellSeconds,profile.averageFirstSellSeconds,profile.medianFullExitSeconds,profile.averageFullExitSeconds,profile.averageFirstSaleFractionOfOriginal,profile.medianFirstSaleFractionOfOriginal,profile.averageSellFractionOfRemaining,profile.medianSellFractionOfRemaining,JSON.stringify(summary)).run();
  return summary;
 }
-export default {async fetch(req,env){
+
+async function processPendingBatch(env,maxSignatures=100){
+ const pending=await env.DB.prepare("SELECT wallet,signature FROM pending_parsed_signatures ORDER BY received_at LIMIT ?").bind(Math.max(1,Math.min(100,maxSignatures))).all();
+ const rows=pending.results||[];if(!rows.length)return {queued:0,processed:0,swaps:0};
+ const signatures=[...new Set(rows.map(x=>x.signature))];
+ const response=await fetch("https://mainnet.helius-rpc.com/v1/parsed-events/transactions?api-key="+encodeURIComponent(env.HELIUS_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({transactions:signatures,commitment:"finalized"})});
+ if(!response.ok)throw new Error("Helius Parsed Events signature parse failed HTTP "+response.status);
+ const parsed=await response.json();if(!Array.isArray(parsed))throw new Error("Helius Parsed Events returned invalid transaction results");
+ const walletsTouched=new Set();let swaps=0;
+ const ordered=parsed.filter(x=>x?.parserStatus==="OK"&&x.parsed?.transactionStatus==="OK").sort((a,b)=>(Number(a.parsed.blockTime)||0)-(Number(b.parsed.blockTime)||0)||(Number(a.parsed.slot)||0)-(Number(b.parsed.slot)||0));
+ for(const item of ordered){
+  const targets=rows.filter(x=>x.signature===item.signature).map(x=>x.wallet);
+  for(const wallet of targets){
+   const d=item.parsed.summary?.parsedData||{},input=d.input_mint,output=d.output_mint;
+   const quoteMints=["So11111111111111111111111111111111111111112","EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v","Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"];
+   const mint=quoteMints.includes(input)?output:input;if(!mint)continue;
+   const holding=await env.DB.prepare("SELECT token_amount FROM wallet_position_state WHERE wallet=? AND mint=?").bind(wallet,mint).first();
+   const event=normalizeParsedWalletSwap(item,wallet,holding?Number(holding.token_amount):null);if(!event)continue;
+   const ins=await env.DB.prepare("INSERT OR IGNORE INTO reconciled_wallet_swaps(wallet,signature,mint,side,token_amount,quote_mint,quote_amount,price_in_quote,price_usd,source_sold_fraction,slot,block_time,protocol,parser,raw_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(wallet,event.signature,event.mint,event.side,event.tokenAmount,event.quoteMint,event.quoteAmount,event.priceInQuote,event.priceUsd,event.sourceSoldFraction,event.slot,event.blockTime,event.protocol,event.parser,JSON.stringify(item)).run();
+   if(ins.meta?.changes){
+    const before=holding?Number(holding.token_amount):0,after=event.side==="BUY"?before+event.tokenAmount:Math.max(0,before-event.tokenAmount);
+    await env.DB.prepare("INSERT INTO wallet_position_state(wallet,mint,token_amount) VALUES(?,?,?) ON CONFLICT(wallet,mint) DO UPDATE SET token_amount=excluded.token_amount,updated_at=CURRENT_TIMESTAMP").bind(wallet,event.mint,after).run();
+    walletsTouched.add(wallet);swaps++;
+   }
+  }
+ }
+ const deletes=rows.map(x=>env.DB.prepare("DELETE FROM pending_parsed_signatures WHERE wallet=? AND signature=?").bind(x.wallet,x.signature));
+ for(let i=0;i<deletes.length;i+=100)await env.DB.batch(deletes.slice(i,i+100));
+ const profiles={};for(const wallet of walletsTouched)profiles[wallet]=await rebuildExitProfile(env,wallet);
+ return {queued:rows.length,processed:signatures.length,swaps,profiles};
+}
+export default {async fetch(req,env,ctx){
  const url=new URL(req.url);
  if(req.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"solana-smart-money-mirror",mode:"paper-only"});
  if(req.method==="GET"&&url.pathname==="/status"){
@@ -148,6 +179,12 @@ export default {async fetch(req,env){
   const id=result.webhookID||setting?.value;if(!id)return json({error:"Helius did not return a webhook ID",details:result},502);
   await env.DB.prepare("INSERT INTO worker_settings(key,value) VALUES('helius_webhook_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(id).run();
   return json({ok:true,webhookID:id,webhookURL,monitoredWallets:wallets.length,transactionTypes:["SWAP"],active:result.active??null});
+ }
+ if(req.method==="POST"&&url.pathname==="/admin/process-pending"){
+  if(!env.ADMIN_SECRET||!safeEq(req.headers.get("authorization")||"","Bearer "+env.ADMIN_SECRET))return json({error:"unauthorized"},401);
+  if(!env.HELIUS_API_KEY)return json({error:"HELIUS_API_KEY is not configured"},503);
+  try{return json({ok:true,mode:"parsed-live-observation",...(await processPendingBatch(env,100))});}
+  catch(error){return json({error:"pending Parsed Events processing failed",detail:String(error)},502);}
  }
  if(req.method==="GET"&&url.pathname==="/research/parsed-backfill-status"){
   const states=await env.DB.prepare("SELECT wallet,pagination_token,completed,pages_synced,swaps_synced,updated_at FROM wallet_parsed_sync_state ORDER BY wallet").all();
@@ -277,12 +314,23 @@ export default {async fetch(req,env){
   const wallets=await trackedWalletAddresses(env);
   if(!wallets.length||wallets.length>100||wallets.some(x=>!isSolanaPublicKey(x)))return json({error:"Configure 1 to 100 valid tracked wallet addresses"},409);
   let payload;try{payload=await req.json();}catch{return json({error:"invalid JSON"},400);}
+  const txs=Array.isArray(payload)?payload:[payload];let queued=0;
+  for(const tx of txs){
+   const signature=tx?.signature||tx?.transaction?.signatures?.[0];if(!signature)continue;
+   const keys=tx.accountData||tx.accountKeys||tx.transaction?.message?.accountKeys||[];
+   const touched=new Set(keys.map(k=>typeof k==="string"?k:(k.account||k.pubkey||k.key||"")));
+   for(const t of tx.tokenTransfers||[])for(const a of [t.fromUserAccount,t.toUserAccount,t.owner,t.userAccount])if(a)touched.add(a);
+   for(const wallet of wallets)if(touched.has(wallet)){
+    const r=await env.DB.prepare("INSERT OR IGNORE INTO pending_parsed_signatures(wallet,signature) VALUES(?,?)").bind(wallet,signature).run();if(r.meta?.changes)queued++;
+   }
+  }
   const events=extractEvents(payload,wallets);let inserted=0,signals=0;
   for(const e of events){
    const result=await env.DB.prepare("INSERT OR IGNORE INTO observed_swaps(signature,wallet,mint,side,token_amount,slot,block_time,source,raw_json) VALUES(?,?,?,?,?,?,?,?,?)").bind(e.signature,e.wallet,e.mint,e.side,e.amount,e.slot,e.blockTime,e.source,JSON.stringify(e.raw)).run();
    if(result.meta?.changes){inserted++;const s=await env.DB.prepare("INSERT OR IGNORE INTO mirror_signals(source_wallet,signature,mint,side,status) VALUES(?,?,?,?,'OBSERVED')").bind(e.wallet,e.signature,e.mint,e.side).run();if(s.meta?.changes)signals++;}
   }
-  return json({ok:true,received:events.length,inserted,signals,mode:"paper-only"});
+  if(ctx?.waitUntil&&queued>0&&env.HELIUS_API_KEY)ctx.waitUntil(processPendingBatch(env,100).catch(()=>null));
+  return json({ok:true,received:events.length,inserted,signals,queuedForParsedReconciliation:queued,mode:"paper-only"});
  }
  return json({error:"not found"},404);
 }};
