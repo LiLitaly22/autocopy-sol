@@ -204,7 +204,7 @@ export default {async fetch(req,env,ctx){
    if(state?.completed){report.push({wallet,alreadyComplete:true,pages:0,swaps:0});continue;}
    let cursor=state?.pagination_token||null,pages=0,swaps=0,done=false;
    while(pages<maxPages){
-    const body={address:wallet,limit:100,sortOrder:"asc",commitment:"finalized",tokenAccounts:"balanceChanged",...(cursor?{paginationToken:cursor}:{})};
+    const body={address:wallet,limit:100,sortOrder:"asc",commitment:"confirmed",...(cursor?{paginationToken:cursor}:{})};
     const response=await fetch("https://mainnet.helius-rpc.com/v1/parsed-events/transaction-history?api-key="+encodeURIComponent(env.HELIUS_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
     if(!response.ok)throw new Error("Helius Parsed Events history failed HTTP "+response.status);
     const page=await response.json();if(!Array.isArray(page.data))throw new Error("Helius Parsed Events returned invalid history page");
