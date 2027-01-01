@@ -5,7 +5,7 @@ const W1="Fvg7nexyiy9PtXrEfdrfHX55gzUxnXZC8UbhgtT9sB6e";
 const W2="CekgnQ8uXndjwpM2RpSitgr46USTieTNJ3Zs6VkEm3qN";
 const W3="Bwdh18LjinKvmaaygPVukBpjisPy1VkrnzKUAYuzHuNc";
 const W4="8k1sAmVUjzaZkxqexeYkCPphjcQobYugQeGmCyvKtHNG";
-test("validates all three configured addresses as 32-byte base58 public keys",()=>{
+test("validates all four configured addresses as 32-byte base58 public keys",()=>{
  for(const w of [W1,W2,W3,W4])assert.equal(isSolanaPublicKey(w),true,w);
  assert.equal(isSolanaPublicKey("DDaQQV6uaNRApN2F3nJbcJcXYPyoP27jNEpnRJZbGd7F"),true);
 });
