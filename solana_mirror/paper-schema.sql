@@ -87,3 +87,38 @@ CREATE TABLE IF NOT EXISTS paper_strategy_marks (
  mint TEXT PRIMARY KEY, price_usd REAL NOT NULL,
  source TEXT NOT NULL, block_id INTEGER, observed_at INTEGER NOT NULL
 );
+
+-- Versioned parallel-lab snapshots. Only READY runs become the active visible snapshot.
+CREATE TABLE IF NOT EXISTS parallel_paper_runs (
+ run_id TEXT PRIMARY KEY, status TEXT NOT NULL CHECK(status IN ('BUILDING','READY','FAILED')),
+ event_count INTEGER NOT NULL DEFAULT 0, account_count INTEGER NOT NULL DEFAULT 0,
+ order_count INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+ completed_at INTEGER, error TEXT
+);
+CREATE TABLE IF NOT EXISTS parallel_paper_active_run (
+ id INTEGER PRIMARY KEY CHECK(id=1), run_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS parallel_paper_accounts (
+ run_id TEXT NOT NULL, source_wallet TEXT NOT NULL, strategy_id TEXT NOT NULL,
+ starting_cash_usd REAL NOT NULL, cash_usd REAL NOT NULL,
+ realized_pnl_usd REAL NOT NULL, unrealized_pnl_usd REAL NOT NULL,
+ closed_trades INTEGER NOT NULL, win_rate REAL, profit_factor REAL,
+ PRIMARY KEY(run_id,source_wallet,strategy_id)
+);
+CREATE TABLE IF NOT EXISTS parallel_paper_positions (
+ run_id TEXT NOT NULL, source_wallet TEXT NOT NULL, strategy_id TEXT NOT NULL,
+ mint TEXT NOT NULL, token_amount REAL NOT NULL, cost_basis_usd REAL NOT NULL,
+ unrealized_pnl_usd REAL, source_entry_signature TEXT, opened_at INTEGER,
+ PRIMARY KEY(run_id,source_wallet,strategy_id,mint)
+);
+CREATE TABLE IF NOT EXISTS parallel_paper_orders (
+ run_id TEXT NOT NULL, source_wallet TEXT NOT NULL, strategy_id TEXT NOT NULL,
+ order_key TEXT NOT NULL, source_signature TEXT NOT NULL, mint TEXT NOT NULL,
+ side TEXT NOT NULL CHECK(side IN ('BUY','SELL')), token_amount REAL NOT NULL,
+ notional_usd REAL NOT NULL, fill_price_usd REAL NOT NULL,
+ fees_usd REAL NOT NULL, realized_pnl_usd REAL, reason TEXT,
+ created_at INTEGER NOT NULL,
+ PRIMARY KEY(run_id,source_wallet,strategy_id,order_key)
+);
+CREATE INDEX IF NOT EXISTS idx_parallel_paper_orders_run_time
+ ON parallel_paper_orders(run_id,created_at);
