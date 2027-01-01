@@ -1,0 +1,21 @@
+{
+  "network": "solana-mainnet",
+  "purpose": "Public wallet research targets; observation and paper testing only.",
+  "wallets": [
+    {
+      "label": "Fvg7nex",
+      "address": "Fvg7nexyiy9PtXrEfdrfHX55gzUxnXZC8UbhgtT9sB6e",
+      "source": "https://pumpdata.fun/wallet/Fvg7nexyiy9PtXrEfdrfHX55gzUxnXZC8UbhgtT9sB6e"
+    },
+    {
+      "label": "CekgnQ",
+      "address": "CekgnQ8uXndjwpM2RpSitgr46USTieTNJ3Zs6VkEm3qN",
+      "source": "https://pumpdata.fun/wallet/CekgnQ8uXndjwpM2RpSitgr46USTieTNJ3Zs6VkEm3qN"
+    },
+    {
+      "label": "Bwdh18",
+      "address": "Bwdh18LjinKvmaaygPVukBpjisPy1VkrnzKUAYuzHuNc",
+      "source": "https://pumpdata.fun/wallet/Bwdh18LjinKvmaaygPVukBpjisPy1VkrnzKUAYuzHuNc"
+    }
+  ]
+}
