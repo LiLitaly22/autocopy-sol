@@ -50,3 +50,19 @@ Interpretation rules:
 
 ## Data provenance
 Every graph edge and rotation should retain source signatures, slot/time, mint, amount, parser/source, and confidence. Never collapse transfers, swaps, liquidity actions, fees, rent, wrapped-SOL operations or internal token-account movements into a single generic "money flow".
+
+## Historical backfill endpoint (implemented; deployment still required)
+The Worker now exposes:
+- `POST /admin/backfill` — authenticated, read-only Helius history backfill. Processes at most 3 pages per wallet per request (100 full transactions/page), stores raw transactions in D1, and persists pagination cursors so subsequent requests resume.
+- `GET /research/backfill-status` — reports each wallet's cursor, completion flag, page count and stored transaction count.
+
+Required Worker bindings/secrets:
+- D1 binding: `DB`
+- `HELIUS_API_KEY`
+- `TRACKED_WALLETS`: exactly three comma-separated, validated-looking base58 public keys
+- `ADMIN_SECRET`: independent secret for admin backfill
+- `WEBHOOK_SECRET`: bearer token for Helius webhook authentication
+
+Run backfill by POSTing `{"maxPages":3}` to `/admin/backfill` with `Authorization: Bearer <ADMIN_SECRET>`. Repeat until each wallet reports `completed: 1`. The endpoint never signs or submits trades. Raw transactions are preserved for later parsing and audit.
+
+Historical retrieval uses Helius `getTransactionsForAddress` with `transactionDetails: "full"`, `sortOrder: "asc"`, `status: "succeeded"`, and `tokenAccounts: "balanceChanged"`. It follows the returned pagination token and does not treat a short page as end-of-history.
