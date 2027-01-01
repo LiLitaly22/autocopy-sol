@@ -1,6 +1,6 @@
 const USDC="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const API="https://api.jup.ag/swap/v2/order";
-const finite=x=>Number.isFinite(Number(x));
+const finite=x=>x!==null&&x!==undefined&&x!==""&&Number.isFinite(Number(x));
 export async function getJupiterPaperQuote({side,mint,tokenAmount,tokenDecimals,notionalUsd=10,apiKey,fetchImpl=fetch,now=Date.now(),maxQuoteAgeMs=5000,maxPriceImpactPct=2}){
  if(!apiKey)return {ok:false,reason:"JUPITER_API_KEY is not configured"};
  if(!mint||!Number.isInteger(Number(tokenDecimals))||Number(tokenDecimals)<0||Number(tokenDecimals)>18)return {ok:false,reason:"Token mint or decimals are invalid"};
