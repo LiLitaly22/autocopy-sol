@@ -27,7 +27,7 @@ Use Jupiter Token API metadata and risk indicators, current liquidity/market dat
 ## Current setup requirements
 - Four full, validated base58 public keys are required. Do not substitute the user's own wallet.
 - Helius API key, deployed Cloudflare Worker and a separate D1 database are required for live observation.
-- Current branch still needs full historical backfill worker, stream subscription, protocol-aware balance-delta parser, Jupiter quote adapter and paper execution before it can be called ready.
+- Current branch still needs a deployed historical backfill worker, stream subscription, additional protocol-aware swap decoding, historical USD price enrichment, Jupiter quote adapter and paper execution before it can be called ready.
 - Existing abbreviated identifiers in old chat are insufficient. Previously suggested full addresses must be validated against the abbreviations and Solana public-key encoding before use.
 
 ## Safety
@@ -53,7 +53,7 @@ Every graph edge and rotation should retain source signatures, slot/time, mint, 
 
 ## Historical backfill endpoint (implemented; deployment still required)
 The Worker now exposes (historical backfill is read-only and requires deployed D1 bindings/secrets):
-- `POST /admin/backfill` — authenticated, read-only Helius history backfill. Processes at most 3 pages per wallet per request (100 full transactions/page), stores raw transactions in D1, and persists pagination cursors so subsequent requests resume.
+- `POST /admin/backfill` — authenticated, read-only Helius history backfill. Processes at most 3 pages per wallet per request (up to 1,000 full transactions/page), stores raw transactions and reconstructed swap balance-delta events in D1 using batched writes, and persists pagination cursors so subsequent requests resume.
 - `GET /research/backfill-status` — reports each wallet's cursor, completion flag, page count and stored transaction count.
 
 Required Worker bindings/secrets:
