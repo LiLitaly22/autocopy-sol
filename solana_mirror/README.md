@@ -3,7 +3,7 @@
 Branch: `solana-smart-money-mirror`. Isolated from Coinbase Spot and PolyMaker.
 
 ## What it studies
-- Historical and live decoded swaps for exactly three configured public wallets.
+- Historical and live decoded swaps for four configured public wallets.
 - Per-wallet trade frequency, token selection, DEX preference, entry/exit cadence and position changes.
 - Closed-lot realized P&L only when both cost and proceeds are known; open inventory is reported separately.
 - Bot-likelihood indicators are descriptive heuristics, never proof that a wallet uses a bot.
@@ -25,7 +25,7 @@ Use Jupiter Token API metadata and risk indicators, current liquidity/market dat
 - Compare wallets separately and as a consensus signal; do not treat three wallets as independent if they fund or copy one another.
 
 ## Current setup requirements
-- Three full, validated base58 public keys are required. Do not substitute the user's own wallet.
+- Four full, validated base58 public keys are required. Do not substitute the user's own wallet.
 - Helius API key, deployed Cloudflare Worker and a separate D1 database are required for live observation.
 - Current branch still needs full historical backfill worker, stream subscription, protocol-aware balance-delta parser, Jupiter quote adapter and paper execution before it can be called ready.
 - Existing abbreviated identifiers in old chat are insufficient. Previously suggested full addresses must be validated against the abbreviations and Solana public-key encoding before use.
@@ -59,7 +59,7 @@ The Worker now exposes (historical backfill is read-only and requires deployed D
 Required Worker bindings/secrets:
 - D1 binding: `DB`
 - `HELIUS_API_KEY`
-- `TRACKED_WALLETS`: exactly three comma-separated, validated-looking base58 public keys
+- `TRACKED_WALLETS`: exactly four comma-separated, validated base58 public keys
 - `ADMIN_SECRET`: independent secret for admin backfill
 - `WEBHOOK_SECRET`: bearer token for Helius webhook authentication
 
@@ -72,3 +72,11 @@ Historical retrieval first uses Helius `getTransactionsForAddress` in signatures
 The three full public addresses are recorded in `tracked-wallets.json`. Their strings match the earlier abbreviated identifiers and each has a public explorer/research page. Configure `TRACKED_WALLETS` from these exact manifest values, in the same order. The user's separately identified DD wallet is excluded.
 
 Third-party wallet research pages currently describe all three as highly active Pump.fun sniper/bot-style wallets. Treat those labels and their displayed SOL/profit totals as third-party estimates, not independently audited performance. The backfill and our own realized-PnL reconstruction must verify the claims before strategy conclusions are made.
+
+
+## Fourth research target added
+- Label: `Pump.fun callout target #2 (user-provided)`
+- Address: `8k1sAmVUjzaZkxqexeYkCPphjcQobYugQeGmCyvKtHNG`
+- Public profile: https://pump.fun/profile/8k1sAmVUjzaZkxqexeYkCPphjcQobYugQeGmCyvKtHNG
+- This target is included in the same historical backfill, webhook observation, wallet-flow graph and paper-research cohort as the original three.
+- Public third-party sources disagree about what its ranking represents: one callout-reward analysis places it first by measured USDC rewards for its stated period, while current wallet analytics show materially negative recent realized P&L. Do not interpret callout/reward ranking as trading win rate or profitable copy-trading evidence. Recalculate the wallet's own results from full transaction history before assigning strategy weight.
