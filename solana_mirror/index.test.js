@@ -61,3 +61,23 @@ test("recognizes wrapped SOL token-account deltas as quote asset",()=>{
  const e=extractSwapBalanceDeltas(tx,A);
  assert.equal(e.length,1);assert.equal(e[0].side,"BUY");assert.equal(e[0].quoteMint,WSOL);assert.equal(e[0].quoteAmount,0.1);
 });
+
+test("does not assign one quote-asset delta to multiple traded mints",()=>{
+ const tx=balanceTx({preUsdc:100000000,postUsdc:0});
+ tx.meta.preTokenBalances.push({owner:A,mint:M2,uiTokenAmount:{amount:"5000000",decimals:6}});
+ tx.meta.postTokenBalances.push({owner:A,mint:M2,uiTokenAmount:{amount:"0",decimals:6}});
+ assert.deepEqual(extractSwapBalanceDeltas(tx,A),[]);
+});
+test("supports Helius parsed account-key objects",()=>{
+ const tx=balanceTx();
+ tx.transaction.message.accountKeys=[{pubkey:A,signer:true,writable:true}];
+ const e=extractSwapBalanceDeltas(tx,A);
+ assert.equal(e.length,1);assert.equal(e[0].wallet,A);
+});
+test("aggregates multiple associated token accounts for the same mint",()=>{
+ const tx=balanceTx({preToken:1000000,postToken:3000000});
+ tx.meta.preTokenBalances.push({owner:A,mint:M1,uiTokenAmount:{amount:"2000000",decimals:6}});
+ tx.meta.postTokenBalances.push({owner:A,mint:M1,uiTokenAmount:{amount:"4000000",decimals:6}});
+ const e=extractSwapBalanceDeltas(tx,A);
+ assert.equal(e.length,1);assert.equal(e[0].tokenAmount,4);
+});
