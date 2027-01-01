@@ -45,7 +45,7 @@ export default {async fetch(req,env){
   if(!env.ADMIN_SECRET||!safeEq(req.headers.get("authorization")||"","Bearer "+env.ADMIN_SECRET))return json({error:"unauthorized"},401);
   if(!env.HELIUS_API_KEY)return json({error:"HELIUS_API_KEY is not configured"},503);
   const wallets=(env.TRACKED_WALLETS||"").split(",").map(x=>x.trim()).filter(Boolean);
-  if(wallets.length!==3||wallets.some(x=>!isSolanaPublicKey(x)))return json({error:"TRACKED_WALLETS must contain exactly three valid 32-byte Solana public keys"},409);
+  if(wallets.length!==4||wallets.some(x=>!isSolanaPublicKey(x)))return json({error:"TRACKED_WALLETS must contain exactly four valid 32-byte Solana public keys"},409);
   let maxPages=1;try{const b=await req.json();maxPages=Math.max(1,Math.min(3,Number(b.maxPages)||1));}catch{}
   const report=[];
   for(const wallet of wallets){
@@ -85,7 +85,7 @@ export default {async fetch(req,env){
  if(req.method==="POST"&&url.pathname==="/webhook/helius"){
   if(!env.WEBHOOK_SECRET||!safeEq(req.headers.get("authorization")||"","Bearer "+env.WEBHOOK_SECRET))return json({error:"unauthorized"},401);
   const wallets=(env.TRACKED_WALLETS||"").split(",").map(x=>x.trim()).filter(Boolean);
-  if(wallets.length!==3||wallets.some(x=>!isSolanaPublicKey(x)))return json({error:"TRACKED_WALLETS must contain exactly three valid 32-byte Solana public keys"},409);
+  if(wallets.length!==4||wallets.some(x=>!isSolanaPublicKey(x)))return json({error:"TRACKED_WALLETS must contain exactly four valid 32-byte Solana public keys"},409);
   let payload;try{payload=await req.json();}catch{return json({error:"invalid JSON"},400);}
   const events=extractEvents(payload,wallets);let inserted=0,signals=0;
   for(const e of events){
