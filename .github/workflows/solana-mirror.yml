@@ -5,6 +5,7 @@ on:
     paths:
       - "solana_mirror/**"
       - ".github/workflows/solana-mirror.yml"
+      - ".github/workflows/deploy-solana-mirror.yml"
   pull_request:
     branches: [solana-smart-money-mirror]
     paths:
@@ -19,6 +20,8 @@ jobs:
         with:
           node-version: "22"
       - run: cd solana_mirror && npm test
+      - name: Validate Cloudflare deployment workflow syntax
+        run: ruby -e 'require "yaml"; YAML.load_file(".github/workflows/deploy-solana-mirror.yml")'
       - name: Validate D1 schema with SQLite
         run: |
           python - <<'PY'
