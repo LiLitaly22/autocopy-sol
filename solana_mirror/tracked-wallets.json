@@ -1,6 +1,6 @@
 {
   "network": "solana-mainnet",
-  "purpose": "Public wallet research targets; observation and paper testing only.",
+  "purpose": "Public Solana wallet research targets; observation and isolated paper testing only. User-owned DD-prefixed wallet is intentionally excluded.",
   "wallets": [
     {
       "label": "Fvg7nex",
@@ -21,6 +21,60 @@
       "label": "Pump.fun callout target #2 (user-provided)",
       "address": "8k1sAmVUjzaZkxqexeYkCPphjcQobYugQeGmCyvKtHNG",
       "source": "https://pump.fun/profile/8k1sAmVUjzaZkxqexeYkCPphjcQobYugQeGmCyvKtHNG"
+    },
+    {
+      "label": "FcSCwP",
+      "address": "FcSCwPNo9jEi6T2hpJyS6Qyf7gnbCQBMRp9j4EQq4G58",
+      "source": "https://www.solanatracker.io/wallet/FcSCwPNo9jEi6T2hpJyS6Qyf7gnbCQBMRp9j4EQq4G58",
+      "notes": "High-activity high-reported-PnL candidate"
+    },
+    {
+      "label": "rYFDrf",
+      "address": "rYFDrfCfqUXFrunHPdx5GwSbUnHsb1YmS3CewqXULbd",
+      "source": "https://www.solanatracker.io/wallet/rYFDrfCfqUXFrunHPdx5GwSbUnHsb1YmS3CewqXULbd",
+      "notes": "High-frequency candidate"
+    },
+    {
+      "label": "4MDkF",
+      "address": "4MDkFTe7kybQHfqLXYNRMGpRb1t5t51nomu8YHSDbnxa",
+      "source": "https://www.solanatracker.io/wallet/4MDkFTe7kybQHfqLXYNRMGpRb1t5t51nomu8YHSDbnxa",
+      "notes": "Short-hold high-frequency candidate"
+    },
+    {
+      "label": "4AEtA7",
+      "address": "4AEtA7cCUu5K3n4ASsLVxb6v1usXTmPFqz5H9HUJyrpq",
+      "source": "https://www.solanatracker.io/wallet/4AEtA7cCUu5K3n4ASsLVxb6v1usXTmPFqz5H9HUJyrpq",
+      "notes": "High-turnover candidate"
+    },
+    {
+      "label": "DSMrc",
+      "address": "DSMrcroHCDR7zEvbQmsnYdvDBRVUGMuZJRiSCRdx9Nha",
+      "source": "https://www.solanatracker.io/wallet/DSMrcroHCDR7zEvbQmsnYdvDBRVUGMuZJRiSCRdx9Nha",
+      "notes": "High-turnover candidate"
+    },
+    {
+      "label": "D2t7",
+      "address": "D2t7gtknqHJk5mC3imgTMTT8jKLovsQnssSQKPwoGQuk",
+      "source": "https://www.solanatracker.io/wallet/D2t7gtknqHJk5mC3imgTMTT8jKLovsQnssSQKPwoGQuk",
+      "notes": "High-frequency candidate"
+    },
+    {
+      "label": "24at",
+      "address": "24atZ9mr7A4HFoxJ5sqEyGrhKftg6MNe7yuKk5TBo3pc",
+      "source": "https://www.solanatracker.io/wallet/24atZ9mr7A4HFoxJ5sqEyGrhKftg6MNe7yuKk5TBo3pc",
+      "notes": "High-frequency candidate"
+    },
+    {
+      "label": "9hQ3",
+      "address": "9hQ3r3xGCJzFdWJhsDk4YWtSWao34JVxtZ65g6hM12aW",
+      "source": "https://www.solanatracker.io/wallet/9hQ3r3xGCJzFdWJhsDk4YWtSWao34JVxtZ65g6hM12aW",
+      "notes": "High-frequency candidate"
+    },
+    {
+      "label": "6ycd",
+      "address": "6ycdW4GxoksV4YyB33mBCvADt6epD5Vwhxgvzp9oycH3",
+      "source": "https://www.solanatracker.io/wallet/6ycdW4GxoksV4YyB33mBCvADt6epD5Vwhxgvzp9oycH3",
+      "notes": "High-frequency candidate"
     }
   ]
 }
