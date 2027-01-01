@@ -29,6 +29,50 @@ export function extractEvents(payload,trackedWallets){
  }
  return out;
 }
+
+const USDC_MINT="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const WSOL_MINT="So11111111111111111111111111111111111111112";
+const accountKeyValue=k=>typeof k==="string"?k:(k?.pubkey||k?.toBase58?.()||"");
+export function extractSwapBalanceDeltas(entry,wallet){
+ const tx=entry?.transaction?entry:{transaction:entry};
+ const transaction=tx.transaction||{},meta=tx.meta||transaction.meta;
+ if(!meta||meta.err||!transaction.message)return [];
+ const keys=(transaction.message.accountKeys||[]).map(accountKeyValue);
+ const walletIndex=keys.indexOf(wallet);if(walletIndex<0)return [];
+ const pre=meta.preTokenBalances||[],post=meta.postTokenBalances||[];
+ const deltas=new Map();
+ for(const b of [...pre,...post]){
+  if(b.owner!==wallet||!b.mint)continue;
+  const k=b.mint;
+  if(!deltas.has(k))deltas.set(k,{pre:0n,post:0n,decimals:Number(b.uiTokenAmount?.decimals??b.decimals??0)});
+ }
+ for(const b of pre)if(b.owner===wallet&&deltas.has(b.mint))deltas.get(b.mint).pre+=BigInt(b.uiTokenAmount?.amount??"0");
+ for(const b of post)if(b.owner===wallet&&deltas.has(b.mint))deltas.get(b.mint).post+=BigInt(b.uiTokenAmount?.amount??"0");
+ const nativePre=Number(meta.preBalances?.[walletIndex]??0),nativePost=Number(meta.postBalances?.[walletIndex]??0);
+ const fee=Number(meta.fee??0);
+ const nativeDelta=nativePost-nativePre+fee;
+ const events=[];
+ for(const [mint,d] of deltas){
+  if(mint===WSOL_MINT)continue;
+  const rawDelta=d.post-d.pre;if(rawDelta===0n)continue;
+  const amount=Number(rawDelta<0n?-rawDelta:rawDelta)/10**d.decimals;
+  const tokenDirection=rawDelta>0n?"BUY":"SELL";
+  let quoteMint=null,quoteAmount=0;
+  const usdc=deltas.get(USDC_MINT);
+  if(usdc){
+   const usdcDelta=usdc.post-usdc.pre;
+   if((tokenDirection==="BUY"&&usdcDelta<0n)||(tokenDirection==="SELL"&&usdcDelta>0n)){
+    quoteMint=USDC_MINT;quoteAmount=Number(usdcDelta<0n?-usdcDelta:usdcDelta)/10**usdc.decimals;
+   }
+  }
+  if(!quoteMint&&((tokenDirection==="BUY"&&nativeDelta<0)||(tokenDirection==="SELL"&&nativeDelta>0))){
+   quoteMint=WSOL_MINT;quoteAmount=Math.abs(nativeDelta)/1e9;
+  }
+  if(!quoteMint)continue; // transfers and one-sided token movements are not trades
+  events.push({signature:entry.signature||transaction.signatures?.[0]||null,wallet,mint,side:tokenDirection,tokenAmount:amount,quoteMint,quoteAmount,quoteUsd:null,feeLamports:fee,slot:entry.slot??null,blockTime:entry.blockTime??null,source:"helius-rpc-balance-delta",raw:entry});
+ }
+ return events;
+}
 export default {async fetch(req,env){
  const url=new URL(req.url);
  if(req.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"solana-smart-money-mirror",mode:"paper-only"});
@@ -53,26 +97,20 @@ export default {async fetch(req,env){
    if(state?.completed){report.push({wallet,alreadyComplete:true,pages:0,inserted:0});continue;}
    let cursor=state?.pagination_token||null,pages=0,inserted=0,done=false;
    while(pages<maxPages){
-    const config={transactionDetails:"signatures",sortOrder:"asc",limit:100,filters:{status:"succeeded",tokenAccounts:"balanceChanged"},...(cursor?{paginationToken:cursor}:{})};
+    const config={transactionDetails:"full",maxSupportedTransactionVersion:1,sortOrder:"asc",limit:1000,filters:{status:"succeeded",tokenAccounts:"balanceChanged"},...(cursor?{paginationToken:cursor}:{})};
     const response=await fetch("https://mainnet.helius-rpc.com/?api-key="+encodeURIComponent(env.HELIUS_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:"mirror-backfill",method:"getTransactionsForAddress",params:[wallet,config]})});
     if(!response.ok)throw new Error("Helius history request failed with HTTP "+response.status);
     const payload=await response.json();if(payload.error)throw new Error("Helius RPC: "+payload.error.message);
     const result=payload.result;if(!result||!Array.isArray(result.data))throw new Error("Helius returned an invalid history page");
-    const signatures=result.data.filter(x=>x.signature);
-    const full=[];
-    for(let i=0;i<signatures.length;i+=8){
-     const batch=signatures.slice(i,i+8);
-     const txs=await Promise.all(batch.map(async entry=>{
-      const fullResponse=await fetch("https://mainnet.helius-rpc.com/?api-key="+encodeURIComponent(env.HELIUS_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:entry.signature,method:"getTransaction",params:[entry.signature,{encoding:"json",maxSupportedTransactionVersion:1,commitment:"finalized"}]})});
-      if(!fullResponse.ok)throw new Error("Helius getTransaction failed with HTTP "+fullResponse.status);
-      const fullPayload=await fullResponse.json();if(fullPayload.error)throw new Error("Helius getTransaction: "+fullPayload.error.message);
-      return {signature:entry.signature,slot:entry.slot??null,blockTime:entry.blockTime??null,...(fullPayload.result?{transaction:fullPayload.result}:{}),unavailable:!fullPayload.result};
-     }));
-     full.push(...txs);
-    }
-    for(const tx of full){
-     const saved=await env.DB.prepare("INSERT OR IGNORE INTO wallet_transactions(wallet,signature,slot,block_time,raw_json) VALUES(?,?,?,?,?)").bind(wallet,tx.signature,tx.slot,tx.blockTime,JSON.stringify(tx)).run();
+    for(const tx of result.data){
+     const sig=tx.signature||tx.transaction?.signatures?.[0];if(!sig)continue;
+     const stored={...tx,signature:sig};
+     const saved=await env.DB.prepare("INSERT OR IGNORE INTO wallet_transactions(wallet,signature,slot,block_time,raw_json) VALUES(?,?,?,?,?)").bind(wallet,sig,tx.slot??null,tx.blockTime??null,JSON.stringify(stored)).run();
      if(saved.meta?.changes)inserted++;
+     const events=extractSwapBalanceDeltas(stored,wallet);
+     for(const e of events){
+      await env.DB.prepare("INSERT OR IGNORE INTO observed_swaps(signature,wallet,mint,side,token_amount,quote_amount,slot,block_time,source,raw_json) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(sig,wallet,e.mint,e.side,e.tokenAmount,e.quoteAmount,e.slot,e.blockTime,e.source,JSON.stringify(e.raw)).run();
+     }
     }
     pages++;cursor=result.paginationToken??null;done=cursor===null;
     await env.DB.prepare("INSERT INTO wallet_sync_state(wallet,pagination_token,completed,pages_synced,transactions_synced,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(wallet) DO UPDATE SET pagination_token=excluded.pagination_token,completed=excluded.completed,pages_synced=wallet_sync_state.pages_synced+excluded.pages_synced,transactions_synced=wallet_sync_state.transactions_synced+excluded.transactions_synced,updated_at=CURRENT_TIMESTAMP").bind(wallet,cursor,done?1:0,1,inserted).run();
