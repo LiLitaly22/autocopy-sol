@@ -13,7 +13,7 @@ export async function getJupiterPaperQuote({side,mint,tokenAmount,tokenDecimals,
   if(!finite(tokenAmount)||Number(tokenAmount)<=0)return {ok:false,reason:"Sell token amount is invalid"};
   inputMint=mint;outputMint=USDC;amount=String(Math.floor(Number(tokenAmount)*10**Number(tokenDecimals)));
  }
- if(!/^\\d+$/.test(amount)||BigInt(amount)<=0n)return {ok:false,reason:"Exact quote amount is invalid"};
+ if(!/^\d+$/.test(amount)||BigInt(amount)<=0n)return {ok:false,reason:"Exact quote amount is invalid"};
  const url=new URL(API);url.searchParams.set("inputMint",inputMint);url.searchParams.set("outputMint",outputMint);url.searchParams.set("amount",amount);
  const started=now;let response,data;
  try{response=await fetchImpl(url.toString(),{headers:{"x-api-key":apiKey}});data=await response.json();}
