@@ -20,7 +20,7 @@ test("attributes a buy only to the watched wallet receiving the token",()=>{
 });
 test("attributes a sell only to the watched wallet sending the token",()=>{
  const tx={type:"SWAP",signature:"sig-2",accountData:[W2],tokenTransfers:[{mint:"MINT",fromUserAccount:W2,toUserAccount:"POOL",tokenAmount:7}]};
- const e=extractEvents(tx,[W1,W2,W3]);assert.equal(e.length,1);assert.equal(e[0].side,"SELL");assert.equal(e[0].wallet,W2);
+ const e=extractEvents(tx,[W1,W2,W3,W4]);assert.equal(e.length,1);assert.equal(e[0].side,"SELL");assert.equal(e[0].wallet,W2);
 });
 test("ignores non-swap transfers and unrelated wallets",()=>{
  const unrelated={type:"SWAP",signature:"sig-3",accountData:["OTHER"],tokenTransfers:[{mint:"MINT",fromUserAccount:"OTHER",toUserAccount:"POOL",tokenAmount:7}]};
