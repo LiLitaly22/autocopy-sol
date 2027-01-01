@@ -1,0 +1,12 @@
+name = "solana-smart-money-mirror"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+TRACKED_WALLETS = "Fvg7nexyiy9PtXrEfdrfHX55gzUxnXZC8UbhgtT9sB6e,CekgnQ8uXndjwpM2RpSitgr46USTieTNJ3Zs6VkEm3qN,Bwdh18LjinKvmaaygPVukBpjisPy1VkrnzKUAYuzHuNc,8k1sAmVUjzaZkxqexeYkCPphjcQobYugQeGmCyvKtHNG"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "solana-smart-money-mirror"
+database_id = "SET_D1_DATABASE_ID"
