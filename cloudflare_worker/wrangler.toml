@@ -8,4 +8,4 @@ crons = ["* * * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "coinbase-paper-ledger"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "8765d7c4-32b0-483f-b5eb-e59b7382b648"
