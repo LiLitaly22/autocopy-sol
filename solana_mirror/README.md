@@ -190,3 +190,70 @@ The next implementation steps are:
 Compare strategies using net realized P&L, unrealized P&L, win rate, profit factor, drawdown, trade count, average/median holding time, exposure time, and open inventory. Require a meaningful sample and out-of-sample period before promoting any strategy. Do not select on win rate alone.
 
 Paper-only remains mandatory. No live order signing or submission is implemented.
+
+
+## Expanded multi-wallet paper research (January 1, 2027)
+The research manifest now contains 13 public wallet candidates:
+- Original targets: Fvg7nex, CekgnQ, Bwdh18 and the user-provided Pump.fun callout wallet.
+- Additional candidates: FcSCwP, rYFDrf, 4MDkF, 4AEtA7, DSMrc, D2t7, 24at, 9hQ3 and 6ycd.
+- The separately identified user-owned DD-prefixed wallet remains excluded from the public research cohort.
+
+These are research candidates, not endorsements. Current tracker snapshots differ significantly by sample size and activity; rank by fresh rolling net results before selecting a leader.
+
+### Learned wallet exit profiles
+`src/parsed-swap.js` normalizes Helius Parsed Events only when:
+- parser status and transaction status are OK;
+- the transaction-level summary is a swap;
+- a recognized swap instruction is present;
+- the watched wallet is the actual owner receiving the bought token or sending the sold token;
+- the route has exactly one quote side (SOL/WSOL, USDC or USDT) and one traded token.
+
+The parser derives each source wallet's sold fraction only when its pre-sale token balance is known. SOL-quoted historical swaps retain their quote price but do not invent a historical USD price.
+
+`src/wallet-exit-profile.js` builds each wallet's profile from reconciled swaps:
+- median and average seconds to first sale;
+- median and average seconds to full exit;
+- average/median percentage sold on the first sale;
+- average/median fraction sold on each partial-sale event;
+- completed-position sample counts.
+
+Only completed positions contribute to full-exit timing. Unverified balance-delta candidates and non-swap transfers are excluded.
+
+### Parallel theory laboratory
+`src/parallel-paper-lab.js` creates separate virtual accounts for every watched wallet and runs 12 wallet-specific theories simultaneously:
+1. Mirror the source wallet's partial sells.
+2. Exit 5 seconds before its median first sale.
+3. Exit 10 seconds before its median first sale.
+4. Exit 20 seconds before its median first sale.
+5. Exit 30 seconds before its median first sale.
+6. Exit at its median first-sale time.
+7. Sell its historical average first-sale percentage at that time, then exit the remainder at median full-exit time.
+8. Exit at median full-exit time.
+9. Exit 10 seconds after each source sale.
+10. Exit 20 seconds after each source sale.
+11. Exit 30 seconds after each source sale.
+12. Wait for a measured rebound after the source sale, with a maximum wait.
+
+Two additional global accounts test two-wallet same-mint consensus and the currently selected best-performing wallet. With 13 watched wallets, this is 158 independent paper accounts (13 × 12 + 2). All accounts have isolated virtual cash, positions, and order histories. The user-owned DD wallet is not included.
+
+### Wallet enrollment and Helius setup
+After deployment:
+- `GET /research/wallets` lists the current research cohort.
+- `POST /admin/wallets` adds or disables a public address (Bearer `ADMIN_SECRET` required).
+- `POST /admin/sync-helius-webhook` creates or updates the Helius SWAP webhook for all enabled addresses.
+- `POST /admin/parsed-backfill` runs bounded Parsed Events history pages (1–5 pages per request) in chronological order, reconstructs source wallet balances, stores instruction-reconciled swaps and rebuilds exit profiles.
+- `GET /research/parsed-backfill-status` and `GET /research/exit-profiles` report progress and learned behavior.
+
+Helius Parsed Events is the current successor to its legacy Enhanced Transactions API. Parsed Events exposes decoded instructions and wallet-owned token transfers; its documented price is 10 credits per request. Parsed Streams is the preferred low-latency stream for new real-time integrations. Do not use provisional preconfirmations as completed source swaps.
+
+### Current readiness boundary
+The new wallet cohort, dynamic wallet enrollment, Helius webhook sync endpoint, Parsed Events history parser, exit-profile learner, D1 tables, and parallel theory engine are committed and CI-tested. **The Worker has not been deployed from this branch, Helius has not been connected to the new Worker endpoint, Parsed Events history has not been backfilled, and the parallel lab is not yet writing persistent paper fills. No paper trades are currently running.**
+
+The remaining integration is to:
+1. Deploy the Solana-only Worker and D1 using the repository's dedicated Cloudflare secrets.
+2. Seed the 13-wallet manifest and sync the Helius webhook.
+3. Run Parsed Events backfill until all 13 addresses complete; inspect the learned exit profiles.
+4. Connect fresh executable market marks/quotes and the parallel lab to persistent D1 strategy accounts.
+5. Verify paper orders, fills, fees, open positions, cash, and P&L survive Worker restarts.
+
+Jupiter Price API V3 is a reference-price feed, not a guaranteed execution price. For each paper entry/exit, use a fresh amount-specific Jupiter Swap quote where available and apply fees, price impact and slippage. Do not claim a paper fill where there is no executable route or current mark. No live order signing or submission is enabled.
