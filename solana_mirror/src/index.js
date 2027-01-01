@@ -1,25 +1,29 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
 const safeEq=(a,b)=>{if(!a||!b||a.length!==b.length)return false;let x=0;for(let i=0;i<a.length;i++)x|=a.charCodeAt(i)^b.charCodeAt(i);return x===0;};
+const B58="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+export function isSolanaPublicKey(value){
+ if(typeof value!=="string"||value.length<32||value.length>44)return false;
+ let n=0n;for(const ch of value){const d=B58.indexOf(ch);if(d<0)return false;n=n*58n+BigInt(d);}
+ let bytes=0;while(n>0n){bytes++;n>>=8n;}
+ for(const ch of value){if(ch!=="1")break;bytes++;}
+ return bytes===32;
+}
 export function extractEvents(payload,trackedWallets){
- const txs=Array.isArray(payload)?payload:[payload], out=[];
+ const txs=Array.isArray(payload)?payload:[payload],out=[];
  for(const tx of txs){
-  if(!tx||tx.transactionError||String(tx.type||"").toUpperCase()!=="SWAP") continue;
-  const sig=tx.signature||tx.transaction?.signatures?.[0]; if(!sig) continue;
+  if(!tx||tx.transactionError||String(tx.type||"").toUpperCase()!=="SWAP")continue;
+  const sig=tx.signature||tx.transaction?.signatures?.[0];if(!sig)continue;
   const keys=tx.accountData||tx.accountKeys||tx.transaction?.message?.accountKeys||[];
   const touched=new Set(keys.map(k=>typeof k==="string"?k:(k.account||k.pubkey||k.key||"")));
   const transfers=tx.tokenTransfers||tx.events?.tokenTransfers||[];
   for(const wallet of trackedWallets){
-   if(!touched.has(wallet) && !transfers.some(t=>t.fromUserAccount===wallet||t.toUserAccount===wallet||t.userAccount===wallet||t.owner===wallet)) continue;
+   if(!touched.has(wallet)&&!transfers.some(t=>t.fromUserAccount===wallet||t.toUserAccount===wallet||t.userAccount===wallet||t.owner===wallet))continue;
    for(const t of transfers){
-    const mint=t.mint||t.tokenMint; if(!mint) continue;
-    const from=t.fromUserAccount||t.fromOwner||null, to=t.toUserAccount||t.toOwner||null;
-    let side="UNKNOWN";
-    if(to===wallet && from!==wallet) side="BUY";
-    else if(from===wallet && to!==wallet) side="SELL";
-    if(side==="UNKNOWN") continue;
-    const amount=Number(t.tokenAmount??t.amount??0);
-    if(!Number.isFinite(amount)||amount<=0) continue;
-    out.push({signature:sig,wallet,mint,side,amount,slot:tx.slot??null,blockTime:tx.timestamp??tx.blockTime??null,source:tx.source||tx.type||"helius",raw:tx});
+    const mint=t.mint||t.tokenMint;if(!mint)continue;
+    const from=t.fromUserAccount||t.fromOwner||null,to=t.toUserAccount||t.toOwner||null;
+    const side=to===wallet&&from!==wallet?"BUY":from===wallet&&to!==wallet?"SELL":"UNKNOWN";
+    const amount=Number(t.tokenAmount??t.amount??0);if(side==="UNKNOWN"||!Number.isFinite(amount)||amount<=0)continue;
+    out.push({signature:sig,wallet,mint,side,amount,slot:tx.slot??null,blockTime:tx.timestamp??tx.blockTime??null,source:tx.source||"helius",raw:tx});
    }
   }
  }
@@ -38,19 +42,18 @@ export default {async fetch(req,env){
   return json({ok:true,mode:"historical-read-only",wallets:states.results||[]});
  }
  if(req.method==="POST"&&url.pathname==="/admin/backfill"){
-  if(!safeEq(req.headers.get("authorization")||"", "Bearer "+(env.ADMIN_SECRET||""))||!env.ADMIN_SECRET)return json({error:"unauthorized"},401);
+  if(!env.ADMIN_SECRET||!safeEq(req.headers.get("authorization")||"","Bearer "+env.ADMIN_SECRET))return json({error:"unauthorized"},401);
   if(!env.HELIUS_API_KEY)return json({error:"HELIUS_API_KEY is not configured"},503);
   const wallets=(env.TRACKED_WALLETS||"").split(",").map(x=>x.trim()).filter(Boolean);
-  const base58=/^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-  if(wallets.length!==3||wallets.some(x=>!base58.test(x)))return json({error:"TRACKED_WALLETS must contain exactly three valid-looking base58 public addresses"},409);
-  let requested=1;try{const body=await req.json();requested=Math.max(1,Math.min(3,Number(body.maxPages)||1));}catch{}
+  if(wallets.length!==3||wallets.some(x=>!isSolanaPublicKey(x)))return json({error:"TRACKED_WALLETS must contain exactly three valid 32-byte Solana public keys"},409);
+  let maxPages=1;try{const b=await req.json();maxPages=Math.max(1,Math.min(3,Number(b.maxPages)||1));}catch{}
   const report=[];
   for(const wallet of wallets){
    const state=await env.DB.prepare("SELECT pagination_token,completed FROM wallet_sync_state WHERE wallet=?").bind(wallet).first();
    if(state?.completed){report.push({wallet,alreadyComplete:true,pages:0,inserted:0});continue;}
    let cursor=state?.pagination_token||null,pages=0,inserted=0,done=false;
-   while(pages<requested){
-    const config={transactionDetails:"full",maxSupportedTransactionVersion:1,sortOrder:"asc",limit:100,filters:{status:"succeeded",tokenAccounts:"balanceChanged"},...(cursor?{paginationToken:cursor}:{})};
+   while(pages<maxPages){
+    const config={transactionDetails:"full",encoding:"json",maxSupportedTransactionVersion:1,sortOrder:"asc",limit:100,filters:{status:"succeeded"},...(cursor?{paginationToken:cursor}:{})};
     const response=await fetch("https://mainnet.helius-rpc.com/?api-key="+encodeURIComponent(env.HELIUS_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:"mirror-backfill",method:"getTransactionsForAddress",params:[wallet,config]})});
     if(!response.ok)throw new Error("Helius history request failed with HTTP "+response.status);
     const payload=await response.json();if(payload.error)throw new Error("Helius RPC: "+payload.error.message);
@@ -69,9 +72,9 @@ export default {async fetch(req,env){
   return json({ok:true,mode:"historical-read-only",report});
  }
  if(req.method==="POST"&&url.pathname==="/webhook/helius"){
-  if(!safeEq(req.headers.get("authorization")||"","Bearer "+(env.WEBHOOK_SECRET||"")))return json({error:"unauthorized"},401);
+  if(!env.WEBHOOK_SECRET||!safeEq(req.headers.get("authorization")||"","Bearer "+env.WEBHOOK_SECRET))return json({error:"unauthorized"},401);
   const wallets=(env.TRACKED_WALLETS||"").split(",").map(x=>x.trim()).filter(Boolean);
-  if(wallets.length!==3||wallets.some(x=>x.length<32||x.length>44))return json({error:"TRACKED_WALLETS must contain exactly three complete public addresses"},409);
+  if(wallets.length!==3||wallets.some(x=>!isSolanaPublicKey(x)))return json({error:"TRACKED_WALLETS must contain exactly three valid 32-byte Solana public keys"},409);
   let payload;try{payload=await req.json();}catch{return json({error:"invalid JSON"},400);}
   const events=extractEvents(payload,wallets);let inserted=0,signals=0;
   for(const e of events){
