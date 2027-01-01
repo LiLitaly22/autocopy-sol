@@ -103,3 +103,17 @@ Before running it:
 3. Run the `Deploy Solana Smart Money Mirror` workflow manually from the `solana-smart-money-mirror` branch.
 
 The workflow applies the fresh schema, uploads secrets to the Worker, and deploys it. It does not configure a Helius webhook or submit trades. After deployment, verify `/health`, then use the authenticated `POST /admin/backfill` endpoint in bounded batches. Do not paste API tokens, Helius keys, or bearer secrets into chat or commit them to Git.
+
+
+## Competitive paper mirror engine
+The paper-only engine is implemented in `src/paper-engine.js` with tests in `paper-engine.test.js`.
+- Starts with a virtual $1,000 cash balance; default paper entry is $10, max position $50 and max 10 open positions.
+- Ranks wallets using at least five closed trades in the rolling 24-hour window, net P&L, win rate, profit factor and drawdown. A wallet must have positive net P&L and profit factor above 1 to qualify.
+- Keeps the current leader unless a challenger clears a switching margin, reducing noisy leader changes.
+- Mirrors source sells by the fraction of the source wallet's position sold, not by blindly copying token units.
+- Rejects events unless instruction-reconciled, fresh (30 seconds by default), and backed by a current executable quote with a route and price impact no greater than 2%.
+- Uses a fixed virtual stake; it never reads wallet private keys or signs/submits transactions.
+
+The paper ledger is isolated in `paper-schema.sql` and must be applied to the dedicated Solana D1 database after deployment. CI validates that schema independently from the Coinbase paper ledger.
+
+**Important readiness boundary:** this commit adds and tests the decision/sizing engine and paper ledger schema. It does not yet connect a verified on-chain swap decoder to the engine or create paper fills from the current provisional balance-delta candidates. No real paper trades are counted until that instruction-level reconciliation and Jupiter executable-quote adapter are connected and the Worker is deployed. Do not treat the current wallet rank labels or raw wallet transfers as confirmed trades.
