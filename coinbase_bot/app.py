@@ -17,6 +17,7 @@ STOP=float(os.getenv("STOP_LOSS_PCT","0.015"))
 TARGET=float(os.getenv("TAKE_PROFIT_PCT","0.025"))
 DB=Path(os.getenv("PAPER_DB_PATH","./paper_ledger.sqlite3"))
 LIVE_TRADING_ENABLED=False  # hard lock; no authenticated order endpoint exists
+PAPER_BOT_ENABLED=os.getenv("PAPER_BOT_ENABLED","true").lower()=="true"
 
 def conn():
  d=sqlite3.connect(DB); d.row_factory=sqlite3.Row; return d
@@ -111,10 +112,19 @@ async def evaluate(client,pair):
  log.info("%s %s %s bid=%.6f ask=%.6f rsi=%.1f cash=%.2f exposure=%.2f paper_only=true",
   pair,action,reason,bid,ask,strength,cash,exposure())
 
+async def poll_pair(client,pair):
+ try:
+  await evaluate(client,pair)
+ except Exception:
+  log.exception("%s market poll failed; retrying next cycle",pair)
+
 async def poll_loop():
  async with httpx.AsyncClient(timeout=httpx.Timeout(10,connect=5)) as client:
   while True:
-   await asyncio.gather(*(evaluate(client,pair) for pair in PAIRS),return_exceptions=True)
+   if PAPER_BOT_ENABLED:
+    await asyncio.gather(*(poll_pair(client,pair) for pair in PAIRS))
+   else:
+    log.warning("PAPER BOT EMERGENCY STOP ACTIVE")
    await asyncio.sleep(POLL)
 
 @asynccontextmanager
@@ -139,7 +149,7 @@ def status():
    COALESCE(SUM(CASE WHEN side='SELL' THEN pnl ELSE 0 END),0) pnl
    FROM trades""").fetchone()
  return {"pairs":PAIRS,"paper_only":True,"live_trading_enabled":False,
-  "poll_seconds":POLL,"starting_cash":START,"cash":round(w["cash"],2),
+  "poll_seconds":POLL,"paper_bot_enabled":PAPER_BOT_ENABLED,"starting_cash":START,"cash":round(w["cash"],2),
   "trade_size_usd":TRADE_SIZE,"max_open_exposure_usd":MAX_EXPOSURE,
   "current_open_exposure_usd":round(exposure(),4),"estimated_fee_rate_per_side":FEE,
   "trade_count":totals["n"],"realized_net_pnl":round(totals["pnl"],4),
