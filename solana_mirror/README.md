@@ -27,7 +27,7 @@ Use Jupiter Token API metadata and risk indicators, current liquidity/market dat
 ## Current setup requirements
 - Four full, validated base58 public keys are required. Do not substitute the user's own wallet.
 - Helius API key, deployed Cloudflare Worker and a separate D1 database are required for live observation.
-- Current branch still needs a deployed historical backfill worker, stream subscription, additional protocol-aware swap decoding, historical USD price enrichment, Jupiter quote adapter and paper execution before it can be called ready.
+- Current branch still needs deployment, stream subscription, instruction-level swap reconciliation, historical USD price enrichment, Jupiter quote adapter and paper execution before it can be called ready.
 - Existing abbreviated identifiers in old chat are insufficient. Previously suggested full addresses must be validated against the abbreviations and Solana public-key encoding before use.
 
 ## Safety
@@ -65,11 +65,11 @@ Required Worker bindings/secrets:
 
 Run backfill by POSTing `{"maxPages":3}` to `/admin/backfill` with `Authorization: Bearer <ADMIN_SECRET>`. Repeat until each wallet reports `completed: 1`. The endpoint never signs or submits trades. Raw transactions are preserved for later parsing and audit.
 
-Historical retrieval first uses Helius `getTransactionsForAddress` in signatures mode with `sortOrder: "asc"`, `status: "succeeded"`, and `tokenAccounts: "balanceChanged"` so associated-token-account activity is included. It then retrieves each full transaction with `getTransaction` in bounded batches of eight. The cursor advances only after all signatures in the page have been retrieved and stored; duplicate inserts are ignored. It follows the returned pagination token and never treats a short page as end-of-history. This two-step approach follows Helius documentation because the token-account filter is documented for signatures mode, while full transaction metadata is retrieved separately.
+Historical retrieval uses Helius `getTransactionsForAddress` directly in `full` mode with `sortOrder: "asc"`, `limit: 1000`, `status: "succeeded"`, and `tokenAccounts: "balanceChanged"`. It stores the returned full transactions and balance-delta candidates in D1 using batched writes, then persists the pagination cursor. It follows `paginationToken` even on short pages and stops only when it is null. Helius full mode includes transaction metadata and associated token-account balance changes, so no separate `getTransaction` calls are needed. Transactions with multiple non-quote token mints are retained as raw history but not assigned a shared quote delta, avoiding duplicate/ambiguous trade attribution.
 
 
 ## Confirmed research target manifest
-The three full public addresses are recorded in `tracked-wallets.json`. Their strings match the earlier abbreviated identifiers and each has a public explorer/research page. Configure `TRACKED_WALLETS` from these exact manifest values, in the same order. The user's separately identified DD wallet is excluded.
+The four full public research addresses are recorded in `tracked-wallets.json`. Configure `TRACKED_WALLETS` from these exact manifest values, in the same order. The user's separately identified DD wallet is excluded.
 
 Third-party wallet research pages currently describe all three as highly active Pump.fun sniper/bot-style wallets. Treat those labels and their displayed SOL/profit totals as third-party estimates, not independently audited performance. The backfill and our own realized-PnL reconstruction must verify the claims before strategy conclusions are made.
 
@@ -80,3 +80,9 @@ Third-party wallet research pages currently describe all three as highly active 
 - Public profile: https://pump.fun/profile/8k1sAmVUjzaZkxqexeYkCPphjcQobYugQeGmCyvKtHNG
 - This target is included in the same historical backfill, webhook observation, wallet-flow graph and paper-research cohort as the original three.
 - Public third-party sources disagree about what its ranking represents: one callout-reward analysis places it first by measured USDC rewards for its stated period, while current wallet analytics show materially negative recent realized P&L. Do not interpret callout/reward ranking as trading win rate or profitable copy-trading evidence. Recalculate the wallet's own results from full transaction history before assigning strategy weight.
+
+
+## D1 upgrade notes
+- Fresh D1 databases: apply `schema.sql`.
+- Existing D1 databases created before quote metadata: apply `migrations/0002_add_swap_quote_metadata.sql` exactly once before deploying the updated Worker. This adds `quote_mint` and `fee_lamports` to the existing `observed_swaps` table.
+- CI tests both a fresh schema and the legacy-schema migration path.
