@@ -76,7 +76,7 @@ export function extractSwapBalanceDeltas(entry,wallet){
    quoteMint=WSOL_MINT;quoteAmount=Math.abs(nativeDelta)/1e9;
   }
   if(!quoteMint)continue; // transfers and one-sided token movements are not trades
-  events.push({signature:entry.signature||transaction.signatures?.[0]||null,wallet,mint,side:tokenDirection,tokenAmount:amount,quoteMint,quoteAmount,quoteUsd:null,feeLamports:fee,slot:entry.slot??null,blockTime:entry.blockTime??null,source:"helius-rpc-balance-delta",raw:entry});
+  events.push({signature:entry.signature||transaction.signatures?.[0]||null,wallet,mint,side:tokenDirection,tokenAmount:amount,quoteMint,quoteAmount,quoteUsd:null,feeLamports:fee,classification:"balance-delta-candidate",needsInstructionReconciliation:true,slot:entry.slot??null,blockTime:entry.blockTime??null,source:"helius-rpc-balance-delta",raw:entry});
  }
  return events;
 }
