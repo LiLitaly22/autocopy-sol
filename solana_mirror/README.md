@@ -267,3 +267,23 @@ Jupiter Price API V3 is a reference-price feed, not a guaranteed execution price
 - Added an exact-amount Jupiter Swap V2 /order quote adapter. BUY quotes use a fixed USDC paper stake; SELL quotes use the specified token amount. It rejects missing routes, missing/over-limit price impact, invalid amounts, and stale responses. Quotes are read-only: no transaction is assembled, signed, or submitted.
 - Deployment now requires the GitHub Actions secret JUPITER_API_KEY, uploaded to the Solana Worker as JUPITER_API_KEY. Create a key in the Jupiter Developer Portal; never paste it into chat or commit it.
 - STILL NOT RUNNING PAPER TRADES: the new quote adapter and lab event adapter are tested modules, but they are not yet connected to a persistent event-ingestion/replay endpoint. The 158 strategy ledgers are schema-only until that integration is completed and the Worker is deployed. Do not report simulated profits as live paper results before D1 contains quote-backed orders.
+
+
+## Current status after persistent paper-lab wiring
+The latest branch now connects the live observation path end-to-end in code:
+1. Helius webhook notifications are queued by wallet/signature and parsed through Parsed Events.
+2. Successful swaps are reconciled against the watched wallet's owned token transfers and reconstructed source position.
+3. A fresh, exact-size Jupiter Swap V2 quote is requested for the paper-side BUY or source-size SELL. Missing routes or quotes above the 2% impact guard are rejected.
+4. Each accepted source signal and its quote mark are stored in `parallel_paper_events`.
+5. The full event history is replayed into all 158 isolated accounts and saved as a versioned D1 snapshot. Only a completed READY snapshot becomes active; failed builds do not replace the previous active run.
+6. The global leader theory follows the wallet with the strongest positive mirror-paper result after at least five completed positions.
+
+New endpoints:
+- `GET /research/paper-lab-status` — active run, event count, account/order counts and aggregate P&L.
+- `GET /research/paper-lab-accounts` — all 158 account balances and realized/unrealized P&L.
+- `POST /admin/rebuild-paper-lab` — authenticated replay from stored quote-backed events.
+- Helius webhook processing now automatically attempts a small pending batch when both Helius and Jupiter keys are configured. `POST /admin/process-pending` remains the manual retry route.
+
+The quote-backed ingestion and persistence path is now connected in code and covered by CI's 87 passing tests. **No real paper trades are running yet:** the Worker has not been deployed, the Solana D1 database has not been verified as provisioned, the Helius webhook has not been registered against the deployed Worker, and no live source events have yet produced quote-backed D1 orders. Deployment requires the Cloudflare account/token, dedicated Solana D1 UUID, Helius API key, Jupiter API key, and the two separate admin/webhook secrets described above. After deployment, verify the 13-wallet cohort, backfill wallet history to learn exit profiles, sync the Helius webhook, then confirm the first paper run reports 158 accounts and nonzero quote-backed orders.
+
+Paper orders are simulations using fresh Jupiter quotes with configured 1% fee and 1% slippage assumptions. They are not guaranteed fills. The quote is read-only and no transaction is signed or submitted. Strategy exits that depend on elapsed time are evaluated on the next recorded quote mark; this implementation does not yet provide a sub-minute independent price-polling clock.
