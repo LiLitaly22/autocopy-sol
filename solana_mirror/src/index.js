@@ -135,6 +135,45 @@ export default {async fetch(req,env){
   }
   return json({ok:true,mode:"historical-read-only",report});
  }
+ if(req.method==="POST"&&url.pathname==="/admin/backfill-failures"){
+  if(!env.ADMIN_SECRET||!safeEq(req.headers.get("authorization")||"","Bearer "+env.ADMIN_SECRET))return json({error:"unauthorized"},401);
+  if(!env.HELIUS_API_KEY)return json({error:"HELIUS_API_KEY is not configured"},503);
+  const wallets=(env.TRACKED_WALLETS||"").split(",").map(x=>x.trim()).filter(Boolean);
+  if(wallets.length!==4||wallets.some(x=>!isSolanaPublicKey(x)))return json({error:"TRACKED_WALLETS must contain exactly four valid 32-byte Solana public keys"},409);
+  let maxPages=1;try{const b=await req.json();maxPages=Math.max(1,Math.min(3,Number(b.maxPages)||1));}catch{}
+  const report=[];
+  for(const wallet of wallets){
+   const state=await env.DB.prepare("SELECT pagination_token,completed FROM wallet_failed_sync_state WHERE wallet=?").bind(wallet).first();
+   if(state?.completed){report.push({wallet,alreadyComplete:true,pages:0,inserted:0});continue;}
+   let cursor=state?.pagination_token||null,pages=0,inserted=0,done=false;
+   while(pages<maxPages){
+    const config={transactionDetails:"full",maxSupportedTransactionVersion:1,sortOrder:"asc",limit:1000,filters:{status:"failed",tokenAccounts:"all"},...(cursor?{paginationToken:cursor}:{})};
+    const response=await fetch("https://mainnet.helius-rpc.com/?api-key="+encodeURIComponent(env.HELIUS_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:"mirror-failed-backfill",method:"getTransactionsForAddress",params:[wallet,config]})});
+    if(!response.ok)throw new Error("Helius failed-transaction history request failed with HTTP "+response.status);
+    const payload=await response.json();if(payload.error)throw new Error("Helius RPC: "+payload.error.message);
+    const result=payload.result;if(!result||!Array.isArray(result.data))throw new Error("Helius returned an invalid failed-history page");
+    const statements=[];
+    for(const tx of result.data){
+     const sig=tx.signature||tx.transaction?.signatures?.[0];if(!sig)continue;
+     statements.push(env.DB.prepare("INSERT OR IGNORE INTO wallet_failed_transactions(wallet,signature,slot,block_time,raw_json) VALUES(?,?,?,?,?)").bind(wallet,sig,tx.slot??null,tx.blockTime??null,JSON.stringify({...tx,signature:sig})));
+    }
+    for(let i=0;i<statements.length;i+=100){
+     const results=await env.DB.batch(statements.slice(i,i+100));
+     inserted+=results.filter(x=>x.meta?.changes).length;
+    }
+    pages++;cursor=result.paginationToken??null;done=cursor===null;
+    await env.DB.prepare("INSERT INTO wallet_failed_sync_state(wallet,pagination_token,completed,pages_synced,transactions_synced,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(wallet) DO UPDATE SET pagination_token=excluded.pagination_token,completed=excluded.completed,pages_synced=wallet_failed_sync_state.pages_synced+excluded.pages_synced,transactions_synced=wallet_failed_sync_state.transactions_synced+excluded.transactions_synced,updated_at=CURRENT_TIMESTAMP").bind(wallet,cursor,done?1:0,1,inserted).run();
+    if(done)break;
+   }
+   report.push({wallet,pages,inserted,completed:done||Boolean(state?.completed),hasMore:!done});
+  }
+  return json({ok:true,mode:"historical-failed-transaction-research-only",report});
+ }
+ if(req.method==="GET"&&url.pathname==="/research/failed-attempts"){
+  const states=await env.DB.prepare("SELECT wallet,pagination_token,completed,pages_synced,transactions_synced,updated_at FROM wallet_failed_sync_state ORDER BY wallet").all();
+  const counts=await env.DB.prepare("SELECT wallet,COUNT(*) AS failed_transactions FROM wallet_failed_transactions GROUP BY wallet ORDER BY wallet").all();
+  return json({ok:true,mode:"read-only-research",warning:"Failed transactions are not automatically classified as failed sells. Instruction decoding is required to determine whether a failed transaction attempted a token exit.",sync:states.results||[],counts:counts.results||[]});
+ }
  if(req.method==="POST"&&url.pathname==="/webhook/helius"){
   if(!env.WEBHOOK_SECRET||!safeEq(req.headers.get("authorization")||"","Bearer "+env.WEBHOOK_SECRET))return json({error:"unauthorized"},401);
   const wallets=(env.TRACKED_WALLETS||"").split(",").map(x=>x.trim()).filter(Boolean);
