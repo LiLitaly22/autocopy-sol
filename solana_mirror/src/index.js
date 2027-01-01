@@ -1,5 +1,8 @@
 import {normalizeParsedWalletSwap} from "./parsed-swap.js";
 import {buildWalletExitProfiles} from "./wallet-exit-profile.js";
+import {getJupiterPaperQuote} from "./jupiter-paper-quote.js";
+import {toParallelLabEvent,buildParallelMark} from "./parallel-paper-adapter.js";
+import {rebuildParallelPaperSnapshot} from "./parallel-paper-persistence.js";
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
 const safeEq=(a,b)=>{if(!a||!b||a.length!==b.length)return false;let x=0;for(let i=0;i<a.length;i++)x|=a.charCodeAt(i)^b.charCodeAt(i);return x===0;};
 const B58="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -108,6 +111,19 @@ async function rebuildExitProfile(env,wallet){
  return summary;
 }
 
+async function storeParallelPaperEvent(env,eventKey,event){
+ const result=await env.DB.prepare("INSERT OR IGNORE INTO parallel_paper_events(event_key,wallet,mint,event_type,time_seconds,slot,source_signature,raw_json) VALUES(?,?,?,?,?,?,?,?)").bind(eventKey,event.wallet||"__mark__",event.mint,event.type,event.timeSeconds,event.slot||0,event.signature||null,JSON.stringify(event)).run();
+ return Boolean(result.meta?.changes);
+}
+async function rebuildParallelPaperLab(env){
+ const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM parallel_paper_events").first();
+ if(Number(count?.n||0)>20000)return {ok:false,reason:"Parallel paper replay is capped at 20,000 events; archive or partition the event history before rebuilding."};
+ const rows=await env.DB.prepare("SELECT raw_json FROM parallel_paper_events ORDER BY time_seconds ASC,slot ASC,event_key ASC").all();
+ const events=(rows.results||[]).map(x=>JSON.parse(x.raw_json));
+ const wallets=await trackedWalletAddresses(env);
+ const runId=crypto.randomUUID();
+ return rebuildParallelPaperSnapshot(env.DB,events,wallets,{runId,nowSeconds:Math.floor(Date.now()/1000),config:{startingCashUsd:1000,buyNotionalUsd:10,maxPositionUsd:50,maxOpenPositions:10,feeBps:100,slippageBps:100}});
+}
 async function processPendingBatch(env,maxSignatures=100){
  const pending=await env.DB.prepare("SELECT wallet,signature FROM pending_parsed_signatures ORDER BY received_at LIMIT ?").bind(Math.max(1,Math.min(100,maxSignatures))).all();
  const rows=pending.results||[];if(!rows.length)return {queued:0,processed:0,swaps:0};
@@ -115,7 +131,7 @@ async function processPendingBatch(env,maxSignatures=100){
  const response=await fetch("https://mainnet.helius-rpc.com/v1/parsed-events/transactions?api-key="+encodeURIComponent(env.HELIUS_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({transactions:signatures,commitment:"finalized"})});
  if(!response.ok)throw new Error("Helius Parsed Events signature parse failed HTTP "+response.status);
  const parsed=await response.json();if(!Array.isArray(parsed))throw new Error("Helius Parsed Events returned invalid transaction results");
- const walletsTouched=new Set();let swaps=0;
+ const walletsTouched=new Set();let swaps=0,paperEvents=0;
  const ordered=parsed.filter(x=>x?.parserStatus==="OK"&&x.parsed?.transactionStatus==="OK").sort((a,b)=>(Number(a.parsed.blockTime)||0)-(Number(b.parsed.blockTime)||0)||(Number(a.parsed.slot)||0)-(Number(b.parsed.slot)||0));
  for(const item of ordered){
   const targets=rows.filter(x=>x.signature===item.signature).map(x=>x.wallet);
@@ -130,13 +146,25 @@ async function processPendingBatch(env,maxSignatures=100){
     const before=holding?Number(holding.token_amount):0,after=event.side==="BUY"?before+event.tokenAmount:Math.max(0,before-event.tokenAmount);
     await env.DB.prepare("INSERT INTO wallet_position_state(wallet,mint,token_amount) VALUES(?,?,?) ON CONFLICT(wallet,mint) DO UPDATE SET token_amount=excluded.token_amount,updated_at=CURRENT_TIMESTAMP").bind(wallet,event.mint,after).run();
     walletsTouched.add(wallet);swaps++;
+    if(env.JUPITER_API_KEY){
+     const quote=await getJupiterPaperQuote({side:event.side,mint:event.mint,tokenAmount:event.tokenAmount,tokenDecimals:event.tokenDecimals,notionalUsd:10,apiKey:env.JUPITER_API_KEY});
+     if(quote.ok){
+      const profileRow=await env.DB.prepare("SELECT profile_json,completed_positions,first_sale_samples FROM wallet_exit_profiles WHERE wallet=?").bind(wallet).first();
+      const profile=profileRow?{...JSON.parse(profileRow.profile_json||"{}"),completedPositions:Number(profileRow.completed_positions)||0,firstSaleSamples:Number(profileRow.first_sale_samples)||0}:{};
+      const labEvent=toParallelLabEvent(event,quote);
+      if(labEvent){labEvent.walletExitProfile=profile;labEvent.signature=event.signature;paperEvents+=await storeParallelPaperEvent(env,wallet+":"+event.signature+":"+event.mint+":"+event.side,labEvent);}
+      const mark=buildParallelMark(event.mint,event.blockTime,quote);
+      if(mark){mark.wallet=wallet;mark.signature=event.signature;mark.slot=event.slot||0;paperEvents+=await storeParallelPaperEvent(env,wallet+":"+event.signature+":"+event.mint+":MARK",mark);}
+     }
+    }
    }
   }
  }
  const deletes=rows.map(x=>env.DB.prepare("DELETE FROM pending_parsed_signatures WHERE wallet=? AND signature=?").bind(x.wallet,x.signature));
  for(let i=0;i<deletes.length;i+=100)await env.DB.batch(deletes.slice(i,i+100));
  const profiles={};for(const wallet of walletsTouched)profiles[wallet]=await rebuildExitProfile(env,wallet);
- return {queued:rows.length,processed:signatures.length,swaps,profiles};
+ let paperLab=null;if(paperEvents>0&&env.JUPITER_API_KEY){paperLab=await rebuildParallelPaperLab(env);}
+ return {queued:rows.length,processed:signatures.length,swaps,paperEvents,paperLab,profiles};
 }
 export default {async fetch(req,env,ctx){
  const url=new URL(req.url);
@@ -185,6 +213,23 @@ export default {async fetch(req,env,ctx){
   if(!env.HELIUS_API_KEY)return json({error:"HELIUS_API_KEY is not configured"},503);
   try{return json({ok:true,mode:"parsed-live-observation",...(await processPendingBatch(env,100))});}
   catch(error){return json({error:"pending Parsed Events processing failed",detail:String(error)},502);}
+ }
+ if(req.method==="GET"&&url.pathname==="/research/paper-lab-status"){
+  const active=await env.DB.prepare("SELECT run_id FROM parallel_paper_active_run WHERE id=1").first();
+  if(!active)return json({ok:true,running:false,mode:"paper-only",eventCount:0,accountCount:0,orderCount:0,reason:"No quote-backed paper run has been created."});
+  const run=await env.DB.prepare("SELECT * FROM parallel_paper_runs WHERE run_id=?").bind(active.run_id).first();
+  const totals=await env.DB.prepare("SELECT COUNT(*) AS orders FROM parallel_paper_orders WHERE run_id=?").bind(active.run_id).first();
+  const pnl=await env.DB.prepare("SELECT SUM(realized_pnl_usd) AS realized_pnl_usd,SUM(unrealized_pnl_usd) AS unrealized_pnl_usd FROM parallel_paper_accounts WHERE run_id=?").bind(active.run_id).first();
+  return json({ok:true,running:true,mode:"paper-only",...run,orderCount:totals?.orders||0,...pnl});
+ }
+ if(req.method==="GET"&&url.pathname==="/research/paper-lab-accounts"){
+  const active=await env.DB.prepare("SELECT run_id FROM parallel_paper_active_run WHERE id=1").first();if(!active)return json({ok:true,accounts:[]});
+  const rows=await env.DB.prepare("SELECT * FROM parallel_paper_accounts WHERE run_id=? ORDER BY source_wallet,strategy_id").bind(active.run_id).all();
+  return json({ok:true,runId:active.run_id,accounts:rows.results||[]});
+ }
+ if(req.method==="POST"&&url.pathname==="/admin/rebuild-paper-lab"){
+  if(!env.ADMIN_SECRET||!safeEq(req.headers.get("authorization")||"","Bearer "+env.ADMIN_SECRET))return json({error:"unauthorized"},401);
+  try{return json(await rebuildParallelPaperLab(env));}catch(error){return json({error:"parallel paper replay failed",detail:String(error)},502);}
  }
  if(req.method==="GET"&&url.pathname==="/research/parsed-backfill-status"){
   const states=await env.DB.prepare("SELECT wallet,pagination_token,completed,pages_synced,swaps_synced,updated_at FROM wallet_parsed_sync_state ORDER BY wallet").all();
