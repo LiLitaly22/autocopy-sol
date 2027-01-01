@@ -52,7 +52,7 @@ Interpretation rules:
 Every graph edge and rotation should retain source signatures, slot/time, mint, amount, parser/source, and confidence. Never collapse transfers, swaps, liquidity actions, fees, rent, wrapped-SOL operations or internal token-account movements into a single generic "money flow".
 
 ## Historical backfill endpoint (implemented; deployment still required)
-The Worker now exposes:
+The Worker now exposes (historical backfill is read-only and requires deployed D1 bindings/secrets):
 - `POST /admin/backfill` — authenticated, read-only Helius history backfill. Processes at most 3 pages per wallet per request (100 full transactions/page), stores raw transactions in D1, and persists pagination cursors so subsequent requests resume.
 - `GET /research/backfill-status` — reports each wallet's cursor, completion flag, page count and stored transaction count.
 
@@ -65,7 +65,7 @@ Required Worker bindings/secrets:
 
 Run backfill by POSTing `{"maxPages":3}` to `/admin/backfill` with `Authorization: Bearer <ADMIN_SECRET>`. Repeat until each wallet reports `completed: 1`. The endpoint never signs or submits trades. Raw transactions are preserved for later parsing and audit.
 
-Historical retrieval uses Helius `getTransactionsForAddress` with `transactionDetails: "full"`, `sortOrder: "asc"`, `status: "succeeded"`, and `tokenAccounts: "balanceChanged"`. It follows the returned pagination token and does not treat a short page as end-of-history.
+Historical retrieval first uses Helius `getTransactionsForAddress` in signatures mode with `sortOrder: "asc"`, `status: "succeeded"`, and `tokenAccounts: "balanceChanged"` so associated-token-account activity is included. It then retrieves each full transaction with `getTransaction` in bounded batches of eight. The cursor advances only after all signatures in the page have been retrieved and stored; duplicate inserts are ignored. It follows the returned pagination token and never treats a short page as end-of-history. This two-step approach follows Helius documentation because the token-account filter is documented for signatures mode, while full transaction metadata is retrieved separately.
 
 
 ## Confirmed research target manifest
