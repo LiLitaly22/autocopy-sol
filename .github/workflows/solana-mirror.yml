@@ -47,5 +47,9 @@ jobs:
           paper.executescript(Path('solana_mirror/paper-schema.sql').read_text())
           paper_tables = {r[0] for r in paper.execute("select name from sqlite_master where type='table'")}
           assert {'paper_config','paper_wallet_trades','paper_orders','paper_positions_v2','paper_ledger','paper_wallet_scores'} <= paper_tables
-          print('D1 fresh schema, legacy migration, and isolated paper ledger checks passed')
+          failed_migration = Path('solana_mirror/migrations/0003_failed_transaction_research.sql').read_text()
+          legacy.executescript(failed_migration)
+          failed_tables = {r[0] for r in legacy.execute("select name from sqlite_master where type='table'")}
+          assert {'wallet_failed_transactions','wallet_failed_sync_state'} <= failed_tables
+          print('D1 fresh schema, legacy migration, paper ledger, and failed-history migration checks passed')
           PY
