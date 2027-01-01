@@ -1,0 +1,54 @@
+name: Deploy Solana Smart Money Mirror
+on:
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: solana-smart-money-mirror
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate deployment secrets
+        env:
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_D1_DATABASE_ID: ${{ secrets.CF_D1_DATABASE_ID }}
+          HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+          ADMIN_SECRET: ${{ secrets.SOLANA_MIRROR_ADMIN_SECRET }}
+          WEBHOOK_SECRET: ${{ secrets.SOLANA_MIRROR_WEBHOOK_SECRET }}
+        run: |
+          set -euo pipefail
+          for name in CF_ACCOUNT_ID CF_D1_DATABASE_ID HELIUS_API_KEY ADMIN_SECRET WEBHOOK_SECRET; do
+            if [ -z "${!name}" ]; then echo "::error::Missing required GitHub Actions secret for $name"; exit 1; fi
+          done
+          if ! [[ "$CF_D1_DATABASE_ID" =~ ^[0-9a-fA-F-]{36}$ ]]; then
+            echo "::error::CF_D1_DATABASE_ID must be the UUID of the dedicated Solana D1 database"; exit 1
+          fi
+      - name: Install Wrangler
+        run: npm install --global wrangler@4
+      - name: Set D1 database ID
+        env:
+          CF_D1_DATABASE_ID: ${{ secrets.CF_D1_DATABASE_ID }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path("solana_mirror/wrangler.toml")
+          p.write_text(p.read_text().replace("SET_D1_DATABASE_ID", os.environ["CF_D1_DATABASE_ID"]))
+          PY
+      - name: Initialize dedicated Solana D1 schema
+        run: npx wrangler d1 execute solana-smart-money-mirror --remote --file=solana_mirror/schema.sql --config solana_mirror/wrangler.toml
+      - name: Upload Helius and admin secrets
+        env:
+          HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+          ADMIN_SECRET: ${{ secrets.SOLANA_MIRROR_ADMIN_SECRET }}
+          WEBHOOK_SECRET: ${{ secrets.SOLANA_MIRROR_WEBHOOK_SECRET }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$HELIUS_API_KEY" | npx wrangler secret put HELIUS_API_KEY --config solana_mirror/wrangler.toml
+          printf '%s' "$ADMIN_SECRET" | npx wrangler secret put ADMIN_SECRET --config solana_mirror/wrangler.toml
+          printf '%s' "$WEBHOOK_SECRET" | npx wrangler secret put WEBHOOK_SECRET --config solana_mirror/wrangler.toml
+      - name: Deploy Worker
+        run: npx wrangler deploy --config solana_mirror/wrangler.toml
