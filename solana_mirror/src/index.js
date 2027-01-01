@@ -1,3 +1,5 @@
+import {normalizeParsedWalletSwap} from "./parsed-swap.js";
+import {buildWalletExitProfiles} from "./wallet-exit-profile.js";
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
 const safeEq=(a,b)=>{if(!a||!b||a.length!==b.length)return false;let x=0;for(let i=0;i<a.length;i++)x|=a.charCodeAt(i)^b.charCodeAt(i);return x===0;};
 const B58="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -91,6 +93,16 @@ async function trackedWalletAddresses(env){
  const configured=(env.TRACKED_WALLETS||"").split(",").map(x=>x.trim()).filter(Boolean);
  return [...new Set(db.length?db:configured)];
 }
+
+async function rebuildExitProfile(env,wallet){
+ const rows=await env.DB.prepare("SELECT wallet,mint,side,token_amount,block_time,slot FROM reconciled_wallet_swaps WHERE wallet=? ORDER BY block_time ASC,slot ASC LIMIT 20000").bind(wallet).all();
+ const events=(rows.results||[]).filter(x=>Number.isFinite(Number(x.block_time))).map(x=>({wallet:x.wallet,mint:x.mint,side:x.side,tokenAmount:Number(x.token_amount),timeSeconds:Number(x.block_time),slot:x.slot,classification:"instruction-reconciled"}));
+ const profile=buildWalletExitProfiles(events)[wallet];
+ if(!profile)return null;
+ const {sampleCycles,...summary}=profile;
+ await env.DB.prepare("INSERT INTO wallet_exit_profiles(wallet,completed_positions,first_sale_samples,median_first_sell_seconds,average_first_sell_seconds,median_full_exit_seconds,average_full_exit_seconds,average_first_sale_fraction,median_first_sale_fraction,average_sell_fraction_remaining,median_sell_fraction_remaining,profile_json,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(wallet) DO UPDATE SET completed_positions=excluded.completed_positions,first_sale_samples=excluded.first_sale_samples,median_first_sell_seconds=excluded.median_first_sell_seconds,average_first_sell_seconds=excluded.average_first_sell_seconds,median_full_exit_seconds=excluded.median_full_exit_seconds,average_full_exit_seconds=excluded.average_full_exit_seconds,average_first_sale_fraction=excluded.average_first_sale_fraction,median_first_sale_fraction=excluded.median_first_sale_fraction,average_sell_fraction_remaining=excluded.average_sell_fraction_remaining,median_sell_fraction_remaining=excluded.median_sell_fraction_remaining,profile_json=excluded.profile_json,updated_at=CURRENT_TIMESTAMP").bind(wallet,profile.completedPositions,profile.firstSaleSamples,profile.medianFirstSellSeconds,profile.averageFirstSellSeconds,profile.medianFullExitSeconds,profile.averageFullExitSeconds,profile.averageFirstSaleFractionOfOriginal,profile.medianFirstSaleFractionOfOriginal,profile.averageSellFractionOfRemaining,profile.medianSellFractionOfRemaining,JSON.stringify(summary)).run();
+ return summary;
+}
 export default {async fetch(req,env){
  const url=new URL(req.url);
  if(req.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"solana-smart-money-mirror",mode:"paper-only"});
@@ -132,6 +144,52 @@ export default {async fetch(req,env){
   const id=result.webhookID||setting?.value;if(!id)return json({error:"Helius did not return a webhook ID",details:result},502);
   await env.DB.prepare("INSERT INTO worker_settings(key,value) VALUES('helius_webhook_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(id).run();
   return json({ok:true,webhookID:id,webhookURL,monitoredWallets:wallets.length,transactionTypes:["SWAP"],active:result.active??null});
+ }
+ if(req.method==="GET"&&url.pathname==="/research/parsed-backfill-status"){
+  const states=await env.DB.prepare("SELECT wallet,pagination_token,completed,pages_synced,swaps_synced,updated_at FROM wallet_parsed_sync_state ORDER BY wallet").all();
+  return json({ok:true,mode:"parsed-history-research",wallets:states.results||[]});
+ }
+ if(req.method==="GET"&&url.pathname==="/research/exit-profiles"){
+  const rows=await env.DB.prepare("SELECT wallet,completed_positions,first_sale_samples,median_first_sell_seconds,average_first_sell_seconds,median_full_exit_seconds,average_full_exit_seconds,average_first_sale_fraction,median_first_sale_fraction,average_sell_fraction_remaining,median_sell_fraction_remaining,profile_json,updated_at FROM wallet_exit_profiles ORDER BY median_first_sell_seconds ASC").all();
+  return json({ok:true,profiles:(rows.results||[]).map(x=>({...x,profile:JSON.parse(x.profile_json||"{}")}))});
+ }
+ if(req.method==="POST"&&url.pathname==="/admin/parsed-backfill"){
+  if(!env.ADMIN_SECRET||!safeEq(req.headers.get("authorization")||"","Bearer "+env.ADMIN_SECRET))return json({error:"unauthorized"},401);
+  if(!env.HELIUS_API_KEY)return json({error:"HELIUS_API_KEY is not configured"},503);
+  let maxPages=1;try{const b=await req.json();maxPages=Math.max(1,Math.min(5,Number(b.maxPages)||1));}catch{}
+  const wallets=await trackedWalletAddresses(env),report=[];
+  for(const wallet of wallets){
+   const state=await env.DB.prepare("SELECT pagination_token,completed FROM wallet_parsed_sync_state WHERE wallet=?").bind(wallet).first();
+   if(state?.completed){report.push({wallet,alreadyComplete:true,pages:0,swaps:0});continue;}
+   let cursor=state?.pagination_token||null,pages=0,swaps=0,done=false;
+   while(pages<maxPages){
+    const body={address:wallet,limit:100,sortOrder:"asc",commitment:"finalized",tokenAccounts:"balanceChanged",...(cursor?{paginationToken:cursor}:{})};
+    const response=await fetch("https://mainnet.helius-rpc.com/v1/parsed-events/transaction-history?api-key="+encodeURIComponent(env.HELIUS_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
+    if(!response.ok)throw new Error("Helius Parsed Events history failed HTTP "+response.status);
+    const page=await response.json();if(!Array.isArray(page.data))throw new Error("Helius Parsed Events returned invalid history page");
+    for(const item of page.data){
+     const parsed=item.parsed;if(item.parserStatus!=="OK"||parsed?.summary?.type!=="swap"||parsed?.transactionStatus!=="OK")continue;
+     const current=await env.DB.prepare("SELECT token_amount FROM wallet_position_state WHERE wallet=? AND mint=?").bind(wallet,"").first();
+     const d=parsed.summary.parsedData||{},input=d.input_mint,output=d.output_mint;
+     const target=([ "So11111111111111111111111111111111111111112","EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v","Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB" ].includes(input))?output:input;
+     if(!target)continue;
+     const holding=await env.DB.prepare("SELECT token_amount FROM wallet_position_state WHERE wallet=? AND mint=?").bind(wallet,target).first();
+     const normalized=normalizeParsedWalletSwap(item,wallet,holding?Number(holding.token_amount):null);if(!normalized)continue;
+     const ins=await env.DB.prepare("INSERT OR IGNORE INTO reconciled_wallet_swaps(wallet,signature,mint,side,token_amount,quote_mint,quote_amount,price_in_quote,price_usd,source_sold_fraction,slot,block_time,protocol,parser,raw_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(wallet,normalized.signature,normalized.mint,normalized.side,normalized.tokenAmount,normalized.quoteMint,normalized.quoteAmount,normalized.priceInQuote,normalized.priceUsd,normalized.sourceSoldFraction,normalized.slot,normalized.blockTime,normalized.protocol,normalized.parser,JSON.stringify(item)).run();
+     if(ins.meta?.changes){
+      const before=holding?Number(holding.token_amount):0;
+      const after=normalized.side==="BUY"?before+normalized.tokenAmount:Math.max(0,before-normalized.tokenAmount);
+      await env.DB.prepare("INSERT INTO wallet_position_state(wallet,mint,token_amount) VALUES(?,?,?) ON CONFLICT(wallet,mint) DO UPDATE SET token_amount=excluded.token_amount,updated_at=CURRENT_TIMESTAMP").bind(wallet,normalized.mint,after).run();swaps++;
+     }
+    }
+    pages++;cursor=page.paginationToken??null;done=cursor===null;
+    await env.DB.prepare("INSERT INTO wallet_parsed_sync_state(wallet,pagination_token,completed,pages_synced,swaps_synced,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(wallet) DO UPDATE SET pagination_token=excluded.pagination_token,completed=excluded.completed,pages_synced=wallet_parsed_sync_state.pages_synced+excluded.pages_synced,swaps_synced=wallet_parsed_sync_state.swaps_synced+excluded.swaps_synced,updated_at=CURRENT_TIMESTAMP").bind(wallet,cursor,done?1:0,1,swaps).run();
+    if(done)break;
+   }
+   const profile=await rebuildExitProfile(env,wallet);
+   report.push({wallet,pages,swaps,completed:done,exitProfileSamples:profile?.completedPositions||0,hasMore:!done});
+  }
+  return json({ok:true,mode:"parsed-history-research",report});
  }
  if(req.method==="POST"&&url.pathname==="/admin/backfill"){
   if(!env.ADMIN_SECRET||!safeEq(req.headers.get("authorization")||"","Bearer "+env.ADMIN_SECRET))return json({error:"unauthorized"},401);
