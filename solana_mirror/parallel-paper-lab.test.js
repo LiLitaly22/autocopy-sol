@@ -66,3 +66,24 @@ test("paper orders retain the source transaction signature for ledger reconcilia
  assert.equal(orders[0].sourceSignature,"entry-sig");
  assert.equal(orders[1].sourceSignature,"exit-sig");
 });
+
+test("selected leader is chosen from five profitable completed mirror trades",()=>{
+ const events=[];
+ for(let i=0;i<5;i++){
+  const mint="leader-mint-"+i,baseEvent={classification:"instruction-reconciled",wallet:W1,mint,priceUsd:1,timeSeconds:100+i*10,signature:"buy-"+i};
+  events.push({...baseEvent,type:"BUY"});
+  events.push({...baseEvent,type:"SELL",priceUsd:1.2,timeSeconds:105+i*10,signature:"sell-"+i,sourceSoldFraction:1});
+ }
+ events.push({...base,type:"BUY",wallet:W1,mint:"leader-next",timeSeconds:200,signature:"leader-next-buy"});
+ const r=runParallelPaperLab(events,{wallets:[W1,W2],feeBps:0,slippageBps:0});
+ const leader=r.find(x=>x.strategy==="leader");
+ assert.equal(leader.orders.length,1);
+ assert.equal(leader.orders[0].sourceSignature,"leader-next-buy");
+ assert.ok(leader.openPositions.some(x=>x.mint==="leader-next"));
+});
+test("paper orders retain the source transaction signature for ledger reconciliation",()=>{
+ const r=runParallelPaperLab([{...base,type:"BUY",wallet:W1,timeSeconds:100,signature:"entry-sig"},{...base,type:"SELL",wallet:W1,timeSeconds:120,signature:"exit-sig",sourceSoldFraction:1,priceUsd:1.1}],{wallets:[W1],feeBps:0,slippageBps:0});
+ const orders=row(r,"mirror").orders;
+ assert.equal(orders[0].sourceSignature,"entry-sig");
+ assert.equal(orders[1].sourceSignature,"exit-sig");
+});
