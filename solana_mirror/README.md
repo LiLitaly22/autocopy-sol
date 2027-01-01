@@ -117,3 +117,17 @@ The paper-only engine is implemented in `src/paper-engine.js` with tests in `pap
 The paper ledger is isolated in `paper-schema.sql` and must be applied to the dedicated Solana D1 database after deployment. CI validates that schema independently from the Coinbase paper ledger.
 
 **Important readiness boundary:** this commit adds and tests the decision/sizing engine and paper ledger schema. It does not yet connect a verified on-chain swap decoder to the engine or create paper fills from the current provisional balance-delta candidates. No real paper trades are counted until that instruction-level reconciliation and Jupiter executable-quote adapter are connected and the Worker is deployed. Do not treat the current wallet rank labels or raw wallet transfers as confirmed trades.
+
+
+## Future live-trading track (not enabled)
+A fail-closed eligibility policy is implemented in `src/live-gate.js`, with tests in `live-gate.test.js`. It is deliberately not an execution adapter and never signs or submits transactions.
+- Live mode defaults to disabled.
+- Requires the exact owner wallet to match a separately configured wallet; watched wallets are signal sources, never signing wallets.
+- Requires a finalized, instruction-reconciled source swap and a fresh executable quote for the user's exact order size.
+- Enforces configurable per-order cap (default $5), daily loss cap (default $20), open-position cap (default 3), price impact, slippage and signal-age limits.
+- Sells are sized by the watched wallet's actual sold fraction, capped at 100%; no guessed token amount.
+- Any missing field or failed check rejects the live candidate.
+
+A watched wallet buying a token does **not** prove that another wallet can sell it later. The watched wallet may have entered earlier, used a different route, paid different fees, traded a smaller size, or sold before liquidity changed. Token freeze controls can prevent transfers, and liquidity can be removed. Therefore the system may mirror the watched wallet's decision, but it cannot safely skip checking whether the user's own exact trade has an executable route and acceptable price impact. See Solana and Jupiter risk documentation.
+
+Live signing/submission, secure signer integration, transaction simulation, recovery/reconciliation, and separate explicit user activation remain unimplemented. Do not enable real funds on the basis of the paper engine or this eligibility gate alone.
