@@ -69,7 +69,7 @@ export default {async fetch(req,env){
   return json({ok:true,mode:"historical-read-only",report});
  }
  if(req.method==="POST"&&url.pathname==="/webhook/helius"){
-  if(!safeEq(req.headers.get("authorization")||"",env.WEBHOOK_SECRET||""))return json({error:"unauthorized"},401);
+  if(!safeEq(req.headers.get("authorization")||"","Bearer "+(env.WEBHOOK_SECRET||"")))return json({error:"unauthorized"},401);
   const wallets=(env.TRACKED_WALLETS||"").split(",").map(x=>x.trim()).filter(Boolean);
   if(wallets.length!==3||wallets.some(x=>x.length<32||x.length>44))return json({error:"TRACKED_WALLETS must contain exactly three complete public addresses"},409);
   let payload;try{payload=await req.json();}catch{return json({error:"invalid JSON"},400);}
