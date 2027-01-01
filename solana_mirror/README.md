@@ -86,3 +86,20 @@ Third-party wallet research pages currently describe all three as highly active 
 - Fresh D1 databases: apply `schema.sql`.
 - Existing D1 databases created before quote metadata: apply `migrations/0002_add_swap_quote_metadata.sql` exactly once before deploying the updated Worker. This adds `quote_mint` and `fee_lamports` to the existing `observed_swaps` table.
 - CI tests both a fresh schema and the legacy-schema migration path.
+
+
+## Cloudflare deployment
+A manual GitHub Actions deployment workflow is provided at `.github/workflows/deploy-solana-mirror.yml`. It deploys only this research Worker and initializes a dedicated D1 database named `solana-smart-money-mirror`; it must never point at the Coinbase paper ledger.
+
+Before running it:
+1. In Cloudflare, create a new D1 database named exactly `solana-smart-money-mirror` and copy its database UUID.
+2. In the GitHub repository settings, add Actions secrets:
+   - `CLOUDFLARE_API_TOKEN` — scoped to the correct Cloudflare account, with Workers Scripts Edit and D1 Edit permissions.
+   - `CLOUDFLARE_ACCOUNT_ID` — the Cloudflare account ID.
+   - `CF_D1_DATABASE_ID` — UUID of the new Solana-only D1 database.
+   - `HELIUS_API_KEY` — Helius mainnet RPC API key.
+   - `SOLANA_MIRROR_ADMIN_SECRET` — long random bearer secret for historical backfill.
+   - `SOLANA_MIRROR_WEBHOOK_SECRET` — a separate long random bearer secret for webhook authentication.
+3. Run the `Deploy Solana Smart Money Mirror` workflow manually from the `solana-smart-money-mirror` branch.
+
+The workflow applies the fresh schema, uploads secrets to the Worker, and deploys it. It does not configure a Helius webhook or submit trades. After deployment, verify `/health`, then use the authenticated `POST /admin/backfill` endpoint in bounded batches. Do not paste API tokens, Helius keys, or bearer secrets into chat or commit them to Git.
