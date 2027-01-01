@@ -50,3 +50,30 @@ CREATE TABLE IF NOT EXISTS wallet_failed_sync_state (
 CREATE TABLE IF NOT EXISTS worker_settings (
  key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS wallet_parsed_sync_state (
+ wallet TEXT PRIMARY KEY, pagination_token TEXT, completed INTEGER NOT NULL DEFAULT 0,
+ pages_synced INTEGER NOT NULL DEFAULT 0, swaps_synced INTEGER NOT NULL DEFAULT 0,
+ updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS reconciled_wallet_swaps (
+ wallet TEXT NOT NULL, signature TEXT NOT NULL, mint TEXT NOT NULL,
+ side TEXT NOT NULL CHECK(side IN ('BUY','SELL')),
+ token_amount REAL NOT NULL, quote_mint TEXT NOT NULL, quote_amount REAL NOT NULL,
+ price_in_quote REAL NOT NULL, price_usd REAL, source_sold_fraction REAL,
+ slot INTEGER, block_time INTEGER, protocol TEXT, parser TEXT NOT NULL,
+ raw_json TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(wallet,signature,mint)
+);
+CREATE INDEX IF NOT EXISTS idx_reconciled_swaps_wallet_time ON reconciled_wallet_swaps(wallet,block_time,slot);
+CREATE INDEX IF NOT EXISTS idx_reconciled_swaps_mint_time ON reconciled_wallet_swaps(mint,block_time,slot);
+CREATE TABLE IF NOT EXISTS wallet_position_state (
+ wallet TEXT NOT NULL, mint TEXT NOT NULL, token_amount REAL NOT NULL DEFAULT 0,
+ updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(wallet,mint)
+);
+CREATE TABLE IF NOT EXISTS pending_parsed_signatures (
+ wallet TEXT NOT NULL, signature TEXT NOT NULL,
+ received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(wallet,signature)
+);
