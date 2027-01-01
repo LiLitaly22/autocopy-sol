@@ -42,5 +42,10 @@ jobs:
           legacy.executescript(migration)
           upgraded = {r[1] for r in legacy.execute('pragma table_info(observed_swaps)')}
           assert {'quote_mint','fee_lamports'} <= upgraded
-          print('D1 fresh schema, idempotency, and legacy migration checks passed')
+          paper = sqlite3.connect(':memory:')
+          paper.executescript(Path('solana_mirror/paper-schema.sql').read_text())
+          paper.executescript(Path('solana_mirror/paper-schema.sql').read_text())
+          paper_tables = {r[0] for r in paper.execute("select name from sqlite_master where type='table'")}
+          assert {'paper_config','paper_wallet_trades','paper_orders','paper_positions_v2','paper_ledger','paper_wallet_scores'} <= paper_tables
+          print('D1 fresh schema, legacy migration, and isolated paper ledger checks passed')
           PY
