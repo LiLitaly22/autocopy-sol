@@ -29,6 +29,6 @@ jobs:
           db.executescript(schema)
           db.executescript(schema)
           tables = {r[0] for r in db.execute("select name from sqlite_master where type='table'")}
-          assert {'tracked_wallets','observed_swaps','paper_positions','mirror_signals'} <= tables
+          assert {'tracked_wallets','observed_swaps','paper_positions','mirror_signals','wallet_transactions','wallet_sync_state'} <= tables
           print('D1 schema syntax and idempotency checks passed')
           PY
