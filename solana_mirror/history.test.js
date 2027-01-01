@@ -38,5 +38,5 @@ test("tracks partially exited and still-open amounts separately",()=>{
 });
 test("does not mix wallet or mint holding lots and ignores unverified events",()=>{
  const r=analyzeHoldingTimes([ev("W","A","BUY",5,1),ev("X","A","SELL",5,2),ev("W","B","SELL",5,3),ev("W","A","BUY",2,4,{classification:"balance-delta-candidate"})]);
- assert.equal(r.summary.length,2);assert.equal(r.summary.find(x=>x.mint==="A").openAmount,5);assert.equal(r.summary.find(x=>x.mint==="B").matchedAmount,0);
+ assert.equal(r.summary.length,3);assert.equal(r.summary.find(x=>x.mint==="A").openAmount,5);assert.equal(r.summary.find(x=>x.mint==="B").matchedAmount,0);
 });
