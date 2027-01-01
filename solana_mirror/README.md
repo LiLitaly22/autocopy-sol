@@ -131,3 +131,20 @@ A fail-closed eligibility policy is implemented in `src/live-gate.js`, with test
 A watched wallet buying a token does **not** prove that another wallet can sell it later. The watched wallet may have entered earlier, used a different route, paid different fees, traded a smaller size, or sold before liquidity changed. Token freeze controls can prevent transfers, and liquidity can be removed. Therefore the system may mirror the watched wallet's decision, but it cannot safely skip checking whether the user's own exact trade has an executable route and acceptable price impact. See Solana and Jupiter risk documentation.
 
 Live signing/submission, secure signer integration, transaction simulation, recovery/reconciliation, and separate explicit user activation remain unimplemented. Do not enable real funds on the basis of the paper engine or this eligibility gate alone.
+
+
+## Failed-sell evidence research (read-only)
+The Worker now has a separate, paginated failed-transaction backfill:
+- `POST /admin/backfill-failures` — authenticated Helius history scan using `filters.status: "failed"` and `tokenAccounts: "all"`, with a separate cursor table so it does not interfere with the successful-transaction backfill.
+- `GET /research/failed-attempts` — reports per-wallet failed transaction counts and scan completion.
+
+This is only the first evidence-collection layer. A failed transaction is **not automatically a failed sell**: it could be a failed buy, transfer, account setup, or unrelated instruction. Instruction-level decoding must identify the attempted mint and direction before reporting failed sell rates. Successful swap history must also be instruction-reconciled and paired by mint to estimate how often buys are later exited, how long exits take, and which holdings remain open. A token never sold is not proof it was unsellable.
+
+After deployment and D1 migration `migrations/0003_failed_transaction_research.sql`, run the normal successful backfill and failed backfill until both report completion for all four wallets. Do not infer a failure rate from the failed-transaction count alone.
+
+## Low-latency mirroring design
+- Helius Enhanced Webhooks deliver after transaction confirmation; persist and acknowledge quickly, deduplicate by signature, then process asynchronously. The current Worker endpoint is an ingestion prototype and does not yet meet the full asynchronous queue/latency target.
+- For earlier signals, Helius documents Preconfirmations and preprocessed transaction streaming; these can arrive before final execution and may represent transactions that later fail or are dropped. Treat them as provisional signals only.
+- For live orders, use the earliest signal as a preparation trigger (resolve mint, prepare quote, calculate size), then submit only when the source event is confirmed and the user's own transaction is still executable. Do not wait for finality if the platform's confirmed commitment is sufficient for the configured risk policy, but never treat a preconfirmation as a completed buy.
+- Mirror the same mint and source sell fraction; do not assume equal token units. Maintain per-wallet source positions separately so a leader switch does not cause a sell from a wallet that did not originate the paper/live position.
+- Fast-path safety checks should be minimal and concurrent: mint identity, current quote/route for the user's exact size, slippage/impact cap, sufficient SOL, position and daily-loss limits, and transaction simulation. A watched wallet's past exits are evidence for ranking, not a substitute for the follower's current execution check.
