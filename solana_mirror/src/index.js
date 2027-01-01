@@ -102,16 +102,20 @@ export default {async fetch(req,env){
     if(!response.ok)throw new Error("Helius history request failed with HTTP "+response.status);
     const payload=await response.json();if(payload.error)throw new Error("Helius RPC: "+payload.error.message);
     const result=payload.result;if(!result||!Array.isArray(result.data))throw new Error("Helius returned an invalid history page");
+    const txStatements=[],eventStatements=[];
     for(const tx of result.data){
      const sig=tx.signature||tx.transaction?.signatures?.[0];if(!sig)continue;
      const stored={...tx,signature:sig};
-     const saved=await env.DB.prepare("INSERT OR IGNORE INTO wallet_transactions(wallet,signature,slot,block_time,raw_json) VALUES(?,?,?,?,?)").bind(wallet,sig,tx.slot??null,tx.blockTime??null,JSON.stringify(stored)).run();
-     if(saved.meta?.changes)inserted++;
-     const events=extractSwapBalanceDeltas(stored,wallet);
-     for(const e of events){
-      await env.DB.prepare("INSERT OR IGNORE INTO observed_swaps(signature,wallet,mint,side,token_amount,quote_amount,slot,block_time,source,raw_json) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(sig,wallet,e.mint,e.side,e.tokenAmount,e.quoteAmount,e.slot,e.blockTime,e.source,JSON.stringify(e.raw)).run();
+     txStatements.push(env.DB.prepare("INSERT OR IGNORE INTO wallet_transactions(wallet,signature,slot,block_time,raw_json) VALUES(?,?,?,?,?)").bind(wallet,sig,tx.slot??null,tx.blockTime??null,JSON.stringify(stored)));
+     for(const e of extractSwapBalanceDeltas(stored,wallet)){
+      eventStatements.push(env.DB.prepare("INSERT OR IGNORE INTO observed_swaps(signature,wallet,mint,side,token_amount,quote_amount,slot,block_time,source,raw_json) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(sig,wallet,e.mint,e.side,e.tokenAmount,e.quoteAmount,e.slot,e.blockTime,e.source,JSON.stringify(e.raw)));
      }
     }
+    for(let i=0;i<txStatements.length;i+=100){
+     const results=await env.DB.batch(txStatements.slice(i,i+100));
+     inserted+=results.filter(x=>x.meta?.changes).length;
+    }
+    for(let i=0;i<eventStatements.length;i+=100)await env.DB.batch(eventStatements.slice(i,i+100));
     pages++;cursor=result.paginationToken??null;done=cursor===null;
     await env.DB.prepare("INSERT INTO wallet_sync_state(wallet,pagination_token,completed,pages_synced,transactions_synced,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(wallet) DO UPDATE SET pagination_token=excluded.pagination_token,completed=excluded.completed,pages_synced=wallet_sync_state.pages_synced+excluded.pages_synced,transactions_synced=wallet_sync_state.transactions_synced+excluded.transactions_synced,updated_at=CURRENT_TIMESTAMP").bind(wallet,cursor,done?1:0,1,inserted).run();
     if(done)break;
