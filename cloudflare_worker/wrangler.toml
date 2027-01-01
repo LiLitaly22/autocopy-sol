@@ -1,0 +1,11 @@
+name = "coinbase-paper-bot"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["* * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "coinbase-paper-ledger"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
