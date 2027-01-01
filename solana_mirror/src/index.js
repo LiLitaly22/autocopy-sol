@@ -118,7 +118,7 @@ async function storeParallelPaperEvent(env,eventKey,event){
 async function rebuildParallelPaperLab(env){
  const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM parallel_paper_events").first();
  if(Number(count?.n||0)>20000)return {ok:false,reason:"Parallel paper replay is capped at 20,000 events; archive or partition the event history before rebuilding."};
- const rows=await env.DB.prepare("SELECT raw_json FROM parallel_paper_events ORDER BY time_seconds ASC,slot ASC,event_key ASC").all();
+ const rows=await env.DB.prepare("SELECT raw_json FROM parallel_paper_events ORDER BY time_seconds ASC,slot ASC,CASE WHEN event_type='MARK' THEN 1 ELSE 0 END ASC,event_key ASC").all();
  const events=(rows.results||[]).map(x=>JSON.parse(x.raw_json));
  const wallets=await trackedWalletAddresses(env);
  const runId=crypto.randomUUID();
@@ -128,7 +128,7 @@ async function processPendingBatch(env,maxSignatures=100){
  const pending=await env.DB.prepare("SELECT wallet,signature FROM pending_parsed_signatures ORDER BY received_at LIMIT ?").bind(Math.max(1,Math.min(100,maxSignatures))).all();
  const rows=pending.results||[];if(!rows.length)return {queued:0,processed:0,swaps:0};
  const signatures=[...new Set(rows.map(x=>x.signature))];
- const response=await fetch("https://mainnet.helius-rpc.com/v1/parsed-events/transactions?api-key="+encodeURIComponent(env.HELIUS_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({transactions:signatures,commitment:"finalized"})});
+ const response=await fetch("https://mainnet.helius-rpc.com/v1/parsed-events/transactions?api-key="+encodeURIComponent(env.HELIUS_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({transactions:signatures})});
  if(!response.ok)throw new Error("Helius Parsed Events signature parse failed HTTP "+response.status);
  const parsed=await response.json();if(!Array.isArray(parsed))throw new Error("Helius Parsed Events returned invalid transaction results");
  const walletsTouched=new Set();let swaps=0,paperEvents=0;
@@ -220,7 +220,7 @@ export default {async fetch(req,env,ctx){
   const run=await env.DB.prepare("SELECT * FROM parallel_paper_runs WHERE run_id=?").bind(active.run_id).first();
   const totals=await env.DB.prepare("SELECT COUNT(*) AS orders FROM parallel_paper_orders WHERE run_id=?").bind(active.run_id).first();
   const pnl=await env.DB.prepare("SELECT SUM(realized_pnl_usd) AS realized_pnl_usd,SUM(unrealized_pnl_usd) AS unrealized_pnl_usd FROM parallel_paper_accounts WHERE run_id=?").bind(active.run_id).first();
-  return json({ok:true,running:true,mode:"paper-only",...run,orderCount:totals?.orders||0,...pnl});
+  return json({ok:true,hasPaperRun:true,mode:"paper-only",ingestionReady:Boolean(env.HELIUS_API_KEY&&env.JUPITER_API_KEY),...run,orderCount:totals?.orders||0,...pnl});
  }
  if(req.method==="GET"&&url.pathname==="/research/paper-lab-accounts"){
   const active=await env.DB.prepare("SELECT run_id FROM parallel_paper_active_run WHERE id=1").first();if(!active)return json({ok:true,accounts:[]});
@@ -374,7 +374,7 @@ export default {async fetch(req,env,ctx){
    const result=await env.DB.prepare("INSERT OR IGNORE INTO observed_swaps(signature,wallet,mint,side,token_amount,slot,block_time,source,raw_json) VALUES(?,?,?,?,?,?,?,?,?)").bind(e.signature,e.wallet,e.mint,e.side,e.amount,e.slot,e.blockTime,e.source,JSON.stringify(e.raw)).run();
    if(result.meta?.changes){inserted++;const s=await env.DB.prepare("INSERT OR IGNORE INTO mirror_signals(source_wallet,signature,mint,side,status) VALUES(?,?,?,?,'OBSERVED')").bind(e.wallet,e.signature,e.mint,e.side).run();if(s.meta?.changes)signals++;}
   }
-  if(ctx?.waitUntil&&queued>0&&env.HELIUS_API_KEY)ctx.waitUntil(processPendingBatch(env,100).catch(()=>null));
+  if(ctx?.waitUntil&&queued>0&&env.HELIUS_API_KEY&&env.JUPITER_API_KEY)ctx.waitUntil(processPendingBatch(env,10).catch(()=>null));
   return json({ok:true,received:events.length,inserted,signals,queuedForParsedReconciliation:queued,mode:"paper-only"});
  }
  return json({error:"not found"},404);
