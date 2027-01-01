@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS tracked_wallets (
 CREATE TABLE IF NOT EXISTS observed_swaps (
  signature TEXT NOT NULL, wallet TEXT NOT NULL, mint TEXT NOT NULL,
  symbol TEXT, side TEXT NOT NULL CHECK(side IN ('BUY','SELL','UNKNOWN')),
- token_amount REAL, quote_amount REAL, price REAL, slot INTEGER, block_time INTEGER,
+ token_amount REAL, quote_amount REAL, quote_mint TEXT, fee_lamports INTEGER, price REAL, slot INTEGER, block_time INTEGER,
  source TEXT, raw_json TEXT, observed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  PRIMARY KEY(signature,wallet,mint)
 );
