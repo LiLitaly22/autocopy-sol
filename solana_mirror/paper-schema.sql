@@ -122,3 +122,13 @@ CREATE TABLE IF NOT EXISTS parallel_paper_orders (
 );
 CREATE INDEX IF NOT EXISTS idx_parallel_paper_orders_run_time
  ON parallel_paper_orders(run_id,created_at);
+
+CREATE TABLE IF NOT EXISTS parallel_paper_events (
+ event_key TEXT PRIMARY KEY, wallet TEXT NOT NULL, mint TEXT NOT NULL,
+ event_type TEXT NOT NULL CHECK(event_type IN ('BUY','SELL','MARK')),
+ time_seconds INTEGER NOT NULL, slot INTEGER NOT NULL DEFAULT 0,
+ source_signature TEXT, raw_json TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_parallel_paper_events_time
+ ON parallel_paper_events(time_seconds,slot);
