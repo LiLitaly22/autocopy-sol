@@ -34,12 +34,13 @@ function balanceTx({signature="balance-swap",wallet=A,tokenMint=M1,preToken=0,po
 }
 test("reconstructs a BUY from opposing token and USDC balance deltas",()=>{
  const e=extractSwapBalanceDeltas(balanceTx(),A);
- assert.equal(e.length,1);assert.equal(e[0].side,"BUY");assert.equal(e[0].tokenAmount,1);assert.equal(e[0].quoteMint,USDC);assert.equal(e[0].quoteAmount,50);
+ assert.equal(e.length,1);assert.equal(e[0].side,"BUY");assert.equal(e[0].tokenAmount,1);assert.equal(e[0].quoteMint,USDC);assert.equal(e[0].quoteAmount,50);assert.equal(e[0].feeLamports,5000);
 });
 test("reconstructs a SELL from opposing token and SOL balance deltas",()=>{
  const tx=balanceTx({signature:"sell",preToken:1000000,postToken:0,preUsdc:0,postUsdc:0,preSol:900000000,postSol:1000000000});
  const e=extractSwapBalanceDeltas(tx,A);
  assert.equal(e.length,1);assert.equal(e[0].side,"SELL");assert.equal(e[0].quoteAmount,0.100005); // gross SOL proceeds reconstructed before the separately recorded fee
+ assert.equal(e[0].feeLamports,5000);
 });
 test("does not classify a one-sided token transfer as a swap",()=>{
  const tx=balanceTx({preUsdc:0,postUsdc:0,preSol:1000000000,postSol:1000000000});
