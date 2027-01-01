@@ -8,15 +8,16 @@ export function analyzeWallet(events) {
   return [...wallets].map(([wallet,items])=>{
     const positions=new Map(), closed=[], gaps=[], sizes=[], mintCounts=new Map(), dexCounts=new Map();
     let firstSeen=null,lastSeen=null,buys=0,sells=0,ambiguous=0;
-    for(const e of items){
+    for(let i=0;i<items.length;i++){
+      const e=items[i];
       const t=num(e.blockTime), q=num(e.tokenAmount??e.amount), usd=num(e.usdValue??e.quoteUsd), fee=num(e.feeUsd);
       if(t){firstSeen=firstSeen===null?t:Math.min(firstSeen,t);lastSeen=lastSeen===null?t:Math.max(lastSeen,t);}
-      const p=positions.get(e.mint)||{qty:0,cost:0,firstBuy:null,buyCount:0,sellCount:0};
+      const p=positions.get(e.mint)||{qty:0,cost:0,costBasisComplete:true,firstBuy:null,buyCount:0,sellCount:0};
       mintCounts.set(e.mint,(mintCounts.get(e.mint)||0)+1);
       if(e.dex) dexCounts.set(e.dex,(dexCounts.get(e.dex)||0)+1);
       if(usd>0)sizes.push(usd);
       if(e.side==="BUY"){
-        buys++;p.qty+=q;if(usd>0)p.cost+=usd+fee;p.buyCount++;if(p.firstBuy===null)p.firstBuy=t||null;
+        buys++;p.qty+=q;if(usd>0)p.cost+=usd+fee;else p.costBasisComplete=false;p.buyCount++;if(p.firstBuy===null)p.firstBuy=t||null;
       }else{
         sells++;const sold=Math.min(q,p.qty),avg=p.qty>0?p.cost/p.qty:0;
         if(sold>0 && usd>0){const proceeds=usd*(sold/q)-fee*(sold/q);const cost=avg*sold;closed.push({mint:e.mint,quantity:sold,costUsd:cost,proceedsUsd:proceeds,pnlUsd:proceeds-cost,holdingSeconds:p.firstBuy&&t?Math.max(0,t-p.firstBuy):null});p.cost=Math.max(0,p.cost-cost);p.qty=Math.max(0,p.qty-sold);}
@@ -24,7 +25,7 @@ export function analyzeWallet(events) {
         p.sellCount++;
       }
       positions.set(e.mint,p);
-      const previous=items[items.indexOf(e)-1];if(previous && t && num(previous.blockTime))gaps.push(Math.max(0,t-num(previous.blockTime)));
+      const previous=items[i-1];if(previous && t && num(previous.blockTime))gaps.push(Math.max(0,t-num(previous.blockTime)));
     }
     const mean=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
     const median=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y);return s[Math.floor(s.length/2)];};
