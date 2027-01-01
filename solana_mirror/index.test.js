@@ -51,3 +51,12 @@ test("does not parse failed or unrelated wallet transactions",()=>{
  assert.deepEqual(extractSwapBalanceDeltas(failed,A),[]);
  assert.deepEqual(extractSwapBalanceDeltas(unrelated,A),[]);
 });
+
+test("recognizes wrapped SOL token-account deltas as quote asset",()=>{
+ const WSOL="So11111111111111111111111111111111111111112";
+ const tx=balanceTx({preUsdc:0,postUsdc:0,preSol:1000000000,postSol:1000000000});
+ tx.meta.preTokenBalances.push({owner:A,mint:WSOL,uiTokenAmount:{amount:"250000000",decimals:9}});
+ tx.meta.postTokenBalances.push({owner:A,mint:WSOL,uiTokenAmount:{amount:"150000000",decimals:9}});
+ const e=extractSwapBalanceDeltas(tx,A);
+ assert.equal(e.length,1);assert.equal(e[0].side,"BUY");assert.equal(e[0].quoteMint,WSOL);assert.equal(e[0].quoteAmount,0.1);
+});
