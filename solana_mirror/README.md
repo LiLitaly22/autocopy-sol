@@ -242,6 +242,8 @@ After deployment:
 - `POST /admin/wallets` adds or disables a public address (Bearer `ADMIN_SECRET` required).
 - `POST /admin/sync-helius-webhook` creates or updates the Helius SWAP webhook for all enabled addresses.
 - `POST /admin/parsed-backfill` runs bounded Parsed Events history pages (1–5 pages per request) in chronological order, reconstructs source wallet balances, stores instruction-reconciled swaps and rebuilds exit profiles.
+
+- Live webhook deliveries are first queued by wallet/signature and acknowledged; the Worker then uses `ctx.waitUntil` to parse up to 100 signatures through Parsed Events. `POST /admin/process-pending` is the authenticated manual retry/processing endpoint. Pending events are deduplicated by wallet+signature before source balances and exit profiles are updated.
 - `GET /research/parsed-backfill-status` and `GET /research/exit-profiles` report progress and learned behavior.
 
 Helius Parsed Events is the current successor to its legacy Enhanced Transactions API. Parsed Events exposes decoded instructions and wallet-owned token transfers; its documented price is 10 credits per request. Parsed Streams is the preferred low-latency stream for new real-time integrations. Do not use provisional preconfirmations as completed source swaps.
