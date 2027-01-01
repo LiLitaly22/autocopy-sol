@@ -3,7 +3,7 @@ const safeEq=(a,b)=>{if(!a||!b||a.length!==b.length)return false;let x=0;for(let
 export function extractEvents(payload,trackedWallets){
  const txs=Array.isArray(payload)?payload:[payload], out=[];
  for(const tx of txs){
-  if(!tx||tx.transactionError) continue;
+  if(!tx||tx.transactionError||String(tx.type||"").toUpperCase()!=="SWAP") continue;
   const sig=tx.signature||tx.transaction?.signatures?.[0]; if(!sig) continue;
   const keys=tx.accountData||tx.accountKeys||tx.transaction?.message?.accountKeys||[];
   const touched=new Set(keys.map(k=>typeof k==="string"?k:(k.account||k.pubkey||k.key||"")));
