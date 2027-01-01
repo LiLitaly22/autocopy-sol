@@ -24,6 +24,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: node --check cloudflare_worker/src/index.js
+      - run: node --test cloudflare_worker/test_worker.mjs
       - run: python -m unittest discover -s cloudflare_worker -p "test_*.py"
       - run: pip install -r coinbase_bot/requirements.txt
       - run: python -m compileall -q coinbase_bot
