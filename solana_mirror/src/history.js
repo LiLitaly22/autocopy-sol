@@ -51,3 +51,46 @@ export function buildRotationCandidates(wallet,walletEvents,{quoteMints=[...QUOT
  }
  return out;
 }
+
+
+// Historical holding-time analysis for successful, instruction-reconciled swaps.
+// A sell is matched FIFO to the same wallet's prior buys of the exact mint.
+// Transfers, failed swaps and provisional balance-delta candidates must be excluded upstream.
+export function analyzeHoldingTimes(events){
+ const rows=[...(events||[])].filter(e=>e&&e.classification==="instruction-reconciled"&&e.status!=="failed"&&e.wallet&&e.mint&&["BUY","SELL"].includes(e.side)&&Number(e.tokenAmount)>0&&Number.isFinite(Number(e.blockTime))).sort((a,b)=>Number(a.blockTime)-Number(b.blockTime)||(Number(a.slot)||0)-(Number(b.slot)||0));
+ const lots=new Map(),stats=new Map(),matches=[];
+ const key=(wallet,mint)=>wallet+"|"+mint;
+ for(const e of rows){
+  const k=key(e.wallet,e.mint);
+  if(!stats.has(k))stats.set(k,{wallet:e.wallet,mint:e.mint,buyCount:0,sellCount:0,boughtAmount:0,soldAmount:0,matchedAmount:0,openAmount:0,holdingSeconds:[],firstBuyAt:null,lastSellAt:null});
+  const s=stats.get(k);
+  if(e.side==="BUY"){
+   s.buyCount++;s.boughtAmount+=Number(e.tokenAmount);s.firstBuyAt??=Number(e.blockTime);
+   const q=lots.get(k)||[];q.push({remaining:Number(e.tokenAmount),boughtAt:Number(e.blockTime),buySignature:e.signature||null});lots.set(k,q);
+  }else{
+   s.sellCount++;s.soldAmount+=Number(e.tokenAmount);s.lastSellAt=Number(e.blockTime);
+   let remain=Number(e.tokenAmount);const q=lots.get(k)||[];
+   while(remain>1e-12&&q.length){
+    const lot=q[0],amount=Math.min(remain,lot.remaining),seconds=Math.max(0,Number(e.blockTime)-lot.boughtAt);
+    matches.push({wallet:e.wallet,mint:e.mint,buySignature:lot.buySignature,sellSignature:e.signature||null,amount,holdingSeconds:seconds});
+    s.matchedAmount+=amount;s.holdingSeconds.push(seconds);lot.remaining-=amount;remain-=amount;if(lot.remaining<=1e-12)q.shift();
+   }
+   lots.set(k,q);
+  }
+ }
+ const quantile=(a,p)=>{if(!a.length)return null;const x=[...a].sort((m,n)=>m-n),i=(x.length-1)*p,lo=Math.floor(i),hi=Math.ceil(i);return x[lo]+(x[hi]-x[lo])*(i-lo);};
+ const perWallet=new Map();
+ const summary=[...stats.values()].map(s=>{
+  s.openAmount=(lots.get(key(s.wallet,s.mint))||[]).reduce((n,l)=>n+l.remaining,0);
+  s.exitCoverage=s.boughtAmount?Math.min(1,s.matchedAmount/s.boughtAmount):0;
+  s.averageHoldingSeconds=s.holdingSeconds.length?s.holdingSeconds.reduce((a,b)=>a+b,0)/s.holdingSeconds.length:null;
+  s.medianHoldingSeconds=quantile(s.holdingSeconds,.5);s.p90HoldingSeconds=quantile(s.holdingSeconds,.9);
+  s.fullyExited=s.openAmount<=Math.max(1e-9,s.boughtAmount*1e-8);
+  const w=perWallet.get(s.wallet)||{wallet:s.wallet,tokenPositions:0,closedMatchedLots:0,totalMatchedAmount:0,totalOpenAmount:0,weightedHoldingSeconds:0,holdingTimes:[]};
+  w.tokenPositions++;w.closedMatchedLots+=s.holdingSeconds.length;w.totalMatchedAmount+=s.matchedAmount;w.totalOpenAmount+=s.openAmount;
+  for(let i=0;i<s.holdingSeconds.length;i++){w.weightedHoldingSeconds+=s.holdingSeconds[i];w.holdingTimes.push(s.holdingSeconds[i]);}
+  perWallet.set(s.wallet,w);delete s.holdingSeconds;return s;
+ });
+ const wallets=[...perWallet.values()].map(w=>({...w,averageHoldingSeconds:w.holdingTimes.length?w.weightedHoldingSeconds/w.holdingTimes.length:null,medianHoldingSeconds:quantile(w.holdingTimes,.5),p90HoldingSeconds:quantile(w.holdingTimes,.9),fullyExitedPositions:summary.filter(s=>s.wallet===w.wallet&&s.fullyExited).length,deleteHoldingTimes:undefined})).map(({deleteHoldingTimes,...w})=>w);
+ return {summary,wallets,matches,method:"FIFO matched successful buys to later successful sells by exact wallet and mint; holding times are matched-lot durations, not guaranteed future exit times."};
+}
