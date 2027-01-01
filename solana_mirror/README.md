@@ -259,3 +259,11 @@ The remaining integration is to:
 5. Verify paper orders, fills, fees, open positions, cash, and P&L survive Worker restarts.
 
 Jupiter Price API V3 is a reference-price feed, not a guaranteed execution price. For each paper entry/exit, use a fresh amount-specific Jupiter Swap quote where available and apply fees, price impact and slippage. Do not claim a paper fill where there is no executable route or current mark. No live order signing or submission is enabled.
+
+
+## January 1, 2027 parallel-paper integration work
+- The 13-wallet cohort creates 158 independent accounts: 12 wallet-specific theories per wallet plus two global strategies.
+- Reconciled source events now have a tested adapter into the lab's required BUY/SELL/MARK event format. The lab now records source signatures on simulated orders and chooses its global leader from wallets with at least five profitable closed mirror-paper trades.
+- Added an exact-amount Jupiter Swap V2 /order quote adapter. BUY quotes use a fixed USDC paper stake; SELL quotes use the specified token amount. It rejects missing routes, missing/over-limit price impact, invalid amounts, and stale responses. Quotes are read-only: no transaction is assembled, signed, or submitted.
+- Deployment now requires the GitHub Actions secret JUPITER_API_KEY, uploaded to the Solana Worker as JUPITER_API_KEY. Create a key in the Jupiter Developer Portal; never paste it into chat or commit it.
+- STILL NOT RUNNING PAPER TRADES: the new quote adapter and lab event adapter are tested modules, but they are not yet connected to a persistent event-ingestion/replay endpoint. The 158 strategy ledgers are schema-only until that integration is completed and the Worker is deployed. Do not report simulated profits as live paper results before D1 contains quote-backed orders.
