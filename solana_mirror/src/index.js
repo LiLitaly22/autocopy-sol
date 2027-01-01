@@ -65,6 +65,13 @@ export function extractSwapBalanceDeltas(entry,wallet){
     quoteMint=USDC_MINT;quoteAmount=Number(usdcDelta<0n?-usdcDelta:usdcDelta)/10**usdc.decimals;
    }
   }
+  const wsol=deltas.get(WSOL_MINT);
+  if(!quoteMint&&wsol){
+   const wsolDelta=wsol.post-wsol.pre;
+   if((tokenDirection==="BUY"&&wsolDelta<0n)||(tokenDirection==="SELL"&&wsolDelta>0n)){
+    quoteMint=WSOL_MINT;quoteAmount=Number(wsolDelta<0n?-wsolDelta:wsolDelta)/10**wsol.decimals;
+   }
+  }
   if(!quoteMint&&((tokenDirection==="BUY"&&nativeDelta<0)||(tokenDirection==="SELL"&&nativeDelta>0))){
    quoteMint=WSOL_MINT;quoteAmount=Math.abs(nativeDelta)/1e9;
   }
