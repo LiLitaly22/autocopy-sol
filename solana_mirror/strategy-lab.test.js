@@ -10,7 +10,7 @@ test("runs all theories in isolated virtual accounts",()=>{
  assert.equal(find(r,"mirror").cashUsd,1002);
 });
 test("early-exit variants close before estimated wallet exit",()=>{
- const r=runStrategyLab([{...base,type:"BUY",wallet:W1,timeSeconds:100,signature:"b1"},{type:"MARK",mint:M,timeSeconds:145,priceUsd:1.1},{type:"MARK",mint:M,timeSeconds:151,priceUsd:1.1}],{feeBps:0,slippageBps:0});
+ const r=runStrategyLab([{...base,type:"BUY",wallet:W1,timeSeconds:100,signature:"b1"},{type:"MARK",mint:M,timeSeconds:145,priceUsd:1.1},{type:"MARK",mint:M,timeSeconds:155,priceUsd:1.1}],{feeBps:0,slippageBps:0});
  assert.equal(find(r,"early5").closedTrades,1);assert.equal(find(r,"early10").closedTrades,1);assert.equal(find(r,"early20").closedTrades,1);
  assert.equal(find(r,"medianHold").closedTrades,0);
 });
