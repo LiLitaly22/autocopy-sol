@@ -39,7 +39,7 @@ export function extractWalletBalanceChanges(tx,wallet,{quoteMints=[...QUOTE_MINT
  const signature=tx.transaction?.signatures?.[0]||tx.signature||null;
  return {ok:true,signature,slot:tx.slot??null,blockTime:tx.blockTime??null,wallet,changes,solDeltaLamports,programIds,swapCandidate:negative.length>0&&positive.length>0,quoteAssetChanges:quoteChanges,nonQuoteAssetChanges:nonQuoteChanges,classification:negative.length>0&&positive.length>0?"multi-asset balance change; decode instructions before labeling swap":changes.length===1?"single-asset movement; likely transfer or incomplete data":"no token balance changes"};
 }
-export function buildRotationCandidates(walletEvents,{quoteMints=[...QUOTE_MINTS],windowSeconds=3600}={}){
+export function buildRotationCandidates(wallet,walletEvents,{quoteMints=[...QUOTE_MINTS],windowSeconds=3600}={}){
  const quotes=new Set(quoteMints),events=[...walletEvents].filter(e=>e.wallet===wallet&&e.signature&&e.mint&&Number.isFinite(Number(e.blockTime))).sort((a,b)=>Number(a.blockTime)-Number(b.blockTime));
  const out=[];let sale=null;
  for(const e of events){
