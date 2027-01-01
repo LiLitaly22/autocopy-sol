@@ -24,6 +24,30 @@ export function matchWalletBuySellHistory(events){
    open.set(k,q);
   }
  }
- for(const [k,s] of summary){s.openAmount=(open.get(k)||[]).reduce((n,l)=>n+l.remaining,0);s.exitCoverage=s.boughtAmount>0?Math.min(1,s.matchedAmount/s.boughtAmount):0;s.fullyExited=s.openAmount<=Math.max(1e-9,s.boughtAmount*1e-8);s.medianHoldingSeconds=s.holdingSeconds.length?[...s.holdingSeconds].sort((a,b)=>a-b)[Math.floor(s.holdingSeconds.length/2)]:null;delete s.holdingSeconds;}
- return {summary:[...summary.values()],matches};
+ const walletBuckets=new Map();
+ for(const [k,s] of summary){
+  s.openAmount=(open.get(k)||[]).reduce((n,l)=>n+l.remaining,0);
+  s.exitCoverage=s.boughtAmount>0?Math.min(1,s.matchedAmount/s.boughtAmount):0;
+  s.fullyExited=s.openAmount<=Math.max(1e-9,s.boughtAmount*1e-8);
+  const times=s.holdingSeconds.sort((a,b)=>a-b);
+  s.holdingSamples=times.length;
+  s.averageHoldingSeconds=times.length?times.reduce((a,b)=>a+b,0)/times.length:null;
+  s.medianHoldingSeconds=times.length?times[Math.floor(times.length/2)]:null;
+  s.p75HoldingSeconds=times.length?times[Math.min(times.length-1,Math.ceil(times.length*0.75)-1)]:null;
+  const w=walletBuckets.get(s.wallet)||{wallet:s.wallet,mints:0,buyCount:0,sellCount:0,matchedAmount:0,boughtAmount:0,openAmount:0,holdingSamples:0,weightedHoldingSeconds:0,holdingTimes:[]};
+  w.mints++;w.buyCount+=s.buyCount;w.sellCount+=s.sellCount;w.matchedAmount+=s.matchedAmount;w.boughtAmount+=s.boughtAmount;w.openAmount+=s.openAmount;w.holdingSamples+=times.length;
+  for(const t of times){w.weightedHoldingSeconds+=t;w.holdingTimes.push(t);}
+  walletBuckets.set(s.wallet,w);
+  delete s.holdingSeconds;
+ }
+ const walletSummary=[...walletBuckets.values()].map(w=>{
+  const t=w.holdingTimes.sort((a,b)=>a-b);
+  w.averageHoldingSeconds=w.holdingSamples?w.weightedHoldingSeconds/w.holdingSamples:null;
+  w.medianHoldingSeconds=w.holdingSamples?t[Math.floor(t.length/2)]:null;
+  w.p75HoldingSeconds=w.holdingSamples?t[Math.min(t.length-1,Math.ceil(t.length*0.75)-1)]:null;
+  w.exitCoverage=w.boughtAmount?Math.min(1,w.matchedAmount/w.boughtAmount):0;
+  delete w.weightedHoldingSeconds;delete w.holdingTimes;
+  return w;
+ });
+ return {summary:[...summary.values()],walletSummary,matches};
 }
