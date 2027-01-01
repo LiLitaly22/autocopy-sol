@@ -66,3 +66,9 @@ Required Worker bindings/secrets:
 Run backfill by POSTing `{"maxPages":3}` to `/admin/backfill` with `Authorization: Bearer <ADMIN_SECRET>`. Repeat until each wallet reports `completed: 1`. The endpoint never signs or submits trades. Raw transactions are preserved for later parsing and audit.
 
 Historical retrieval uses Helius `getTransactionsForAddress` with `transactionDetails: "full"`, `sortOrder: "asc"`, `status: "succeeded"`, and `tokenAccounts: "balanceChanged"`. It follows the returned pagination token and does not treat a short page as end-of-history.
+
+
+## Confirmed research target manifest
+The three full public addresses are recorded in `tracked-wallets.json`. Their strings match the earlier abbreviated identifiers and each has a public explorer/research page. Configure `TRACKED_WALLETS` from these exact manifest values, in the same order. The user's separately identified DD wallet is excluded.
+
+Third-party wallet research pages currently describe all three as highly active Pump.fun sniper/bot-style wallets. Treat those labels and their displayed SOL/profit totals as third-party estimates, not independently audited performance. The backfill and our own realized-PnL reconstruction must verify the claims before strategy conclusions are made.
