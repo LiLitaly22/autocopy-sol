@@ -32,5 +32,12 @@ jobs:
           assert {'tracked_wallets','observed_swaps','paper_positions','mirror_signals','wallet_transactions','wallet_sync_state'} <= tables
           columns = {r[1] for r in db.execute('pragma table_info(observed_swaps)')}
           assert {'quote_mint','fee_lamports'} <= columns
-          print('D1 schema syntax and idempotency checks passed')
+          # Exercise the upgrade path from the pre-metadata D1 schema.
+          legacy = sqlite3.connect(':memory:')
+          legacy.execute('CREATE TABLE observed_swaps (signature TEXT NOT NULL, wallet TEXT NOT NULL, mint TEXT NOT NULL, side TEXT NOT NULL, token_amount REAL, quote_amount REAL, price REAL, slot INTEGER, block_time INTEGER, source TEXT, raw_json TEXT, observed_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(signature,wallet,mint))')
+          migration = Path('solana_mirror/migrations/0002_add_swap_quote_metadata.sql').read_text()
+          legacy.executescript(migration)
+          upgraded = {r[1] for r in legacy.execute('pragma table_info(observed_swaps)')}
+          assert {'quote_mint','fee_lamports'} <= upgraded
+          print('D1 fresh schema, idempotency, and legacy migration checks passed')
           PY
