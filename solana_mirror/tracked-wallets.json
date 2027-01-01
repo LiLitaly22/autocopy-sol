@@ -16,6 +16,11 @@
       "label": "Bwdh18",
       "address": "Bwdh18LjinKvmaaygPVukBpjisPy1VkrnzKUAYuzHuNc",
       "source": "https://pumpdata.fun/wallet/Bwdh18LjinKvmaaygPVukBpjisPy1VkrnzKUAYuzHuNc"
+    },
+    {
+      "label": "Pump.fun callout target #2 (user-provided)",
+      "address": "8k1sAmVUjzaZkxqexeYkCPphjcQobYugQeGmCyvKtHNG",
+      "source": "https://pump.fun/profile/8k1sAmVUjzaZkxqexeYkCPphjcQobYugQeGmCyvKtHNG"
     }
   ]
 }
