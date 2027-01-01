@@ -27,7 +27,7 @@ export function buildWalletExitProfiles(events){
    const a=cyclesByWallet.get(e.wallet)||[];a.push(done);cyclesByWallet.set(e.wallet,a);positions.delete(k);
   }
  }
- const wallets=new Set([...cyclesByWallet.keys(),...positions.values()].map(x=>x.wallet));
+ const wallets=new Set([...cyclesByWallet.keys(),...[...positions.values()].map(x=>x.wallet)]);
  const out={};
  for(const wallet of wallets){
   const completed=cyclesByWallet.get(wallet)||[];
