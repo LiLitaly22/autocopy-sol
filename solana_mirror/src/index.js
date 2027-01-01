@@ -53,14 +53,25 @@ export default {async fetch(req,env){
    if(state?.completed){report.push({wallet,alreadyComplete:true,pages:0,inserted:0});continue;}
    let cursor=state?.pagination_token||null,pages=0,inserted=0,done=false;
    while(pages<maxPages){
-    const config={transactionDetails:"full",encoding:"json",maxSupportedTransactionVersion:1,sortOrder:"asc",limit:100,filters:{status:"succeeded"},...(cursor?{paginationToken:cursor}:{})};
+    const config={transactionDetails:"signatures",sortOrder:"asc",limit:100,filters:{status:"succeeded",tokenAccounts:"balanceChanged"},...(cursor?{paginationToken:cursor}:{})};
     const response=await fetch("https://mainnet.helius-rpc.com/?api-key="+encodeURIComponent(env.HELIUS_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:"mirror-backfill",method:"getTransactionsForAddress",params:[wallet,config]})});
     if(!response.ok)throw new Error("Helius history request failed with HTTP "+response.status);
     const payload=await response.json();if(payload.error)throw new Error("Helius RPC: "+payload.error.message);
     const result=payload.result;if(!result||!Array.isArray(result.data))throw new Error("Helius returned an invalid history page");
-    for(const tx of result.data){
-     const sig=tx.signature||tx.transaction?.signatures?.[0];if(!sig)continue;
-     const saved=await env.DB.prepare("INSERT OR IGNORE INTO wallet_transactions(wallet,signature,slot,block_time,raw_json) VALUES(?,?,?,?,?)").bind(wallet,sig,tx.slot??null,tx.blockTime??null,JSON.stringify(tx)).run();
+    const signatures=result.data.filter(x=>x.signature);
+    const full=[];
+    for(let i=0;i<signatures.length;i+=8){
+     const batch=signatures.slice(i,i+8);
+     const txs=await Promise.all(batch.map(async entry=>{
+      const fullResponse=await fetch("https://mainnet.helius-rpc.com/?api-key="+encodeURIComponent(env.HELIUS_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:entry.signature,method:"getTransaction",params:[entry.signature,{encoding:"json",maxSupportedTransactionVersion:1,commitment:"finalized"}]})});
+      if(!fullResponse.ok)throw new Error("Helius getTransaction failed with HTTP "+fullResponse.status);
+      const fullPayload=await fullResponse.json();if(fullPayload.error)throw new Error("Helius getTransaction: "+fullPayload.error.message);
+      return {signature:entry.signature,slot:entry.slot??null,blockTime:entry.blockTime??null,...(fullPayload.result?{transaction:fullPayload.result}:{}),unavailable:!fullPayload.result};
+     }));
+     full.push(...txs);
+    }
+    for(const tx of full){
+     const saved=await env.DB.prepare("INSERT OR IGNORE INTO wallet_transactions(wallet,signature,slot,block_time,raw_json) VALUES(?,?,?,?,?)").bind(wallet,tx.signature,tx.slot,tx.blockTime,JSON.stringify(tx)).run();
      if(saved.meta?.changes)inserted++;
     }
     pages++;cursor=result.paginationToken??null;done=cursor===null;
